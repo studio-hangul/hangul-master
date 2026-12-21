@@ -1,5 +1,5 @@
 /* studio-hangul · 한글 마스터 — service worker (offline-first app shell + 72 audio clips) */
-const CACHE = 'studio-hangul-hangul-master-v1';
+const CACHE = 'studio-hangul-hangul-master-v2';
 
 const CORE = [
   './',
@@ -59,7 +59,9 @@ self.addEventListener('fetch', (ev) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (url.origin !== self.location.origin) return;
 
-  /* page navigations: network-first, fall back to the cached app shell */
+  /* page navigations: network-first, fall back to the cached app shell.
+     Deep links arrive as ?day=05&tab=quiz (query string), so the offline
+     fallback looks up the cached ./index.html ignoring any search string. */
   if (req.mode === 'navigate') {
     ev.respondWith((async () => {
       const cache = await caches.open(CACHE);
@@ -68,7 +70,12 @@ self.addEventListener('fetch', (ev) => {
         if (fresh && fresh.ok) cache.put('./index.html', fresh.clone()).catch(() => {});
         return fresh;
       } catch (e) {
-        return (await cache.match('./index.html')) || (await cache.match('./')) || Response.error();
+        const shell = (await cache.match('./index.html', { ignoreSearch: true }))
+          || (await cache.match('./index.html'))
+          || (await cache.match('./', { ignoreSearch: true }))
+          || (await cache.match(req, { ignoreSearch: true }))
+          || (await caches.match('./index.html', { ignoreSearch: true }));
+        return shell || Response.error();
       }
     })());
     return;

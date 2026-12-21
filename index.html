@@ -1497,18 +1497,75 @@ h3.road-h {
   }
   window.addEventListener('resize', syncTopH);
 
+  /* ───────── deep link: ?day=01~14 & tab=pron|sound|quiz|progress|prog ─────────
+     The URL wins over the remembered sg_day / sg_tab. The hash (#day=07&tab=quiz)
+     is read only for keys the query string did not supply. Bad or out-of-range
+     values are ignored so the saved defaults still apply. */
+  function parseQuery(qs) {
+    var out = {};
+    if (!qs) return out;
+    var str = String(qs).replace(/^[?#]/, '');
+    if (!str) return out;
+    try {
+      new URLSearchParams(str).forEach(function (v, k) {
+        if (!Object.prototype.hasOwnProperty.call(out, k)) out[k] = v;
+      });
+    } catch (e) {
+      str.split('&').forEach(function (kv) {
+        if (!kv) return;
+        var i = kv.indexOf('=');
+        var k = i < 0 ? kv : kv.slice(0, i);
+        var v = i < 0 ? '' : kv.slice(i + 1);
+        try { k = decodeURIComponent(k.replace(/\+/g, ' ')); v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e2) {}
+        if (k && !Object.prototype.hasOwnProperty.call(out, k)) out[k] = v;
+      });
+    }
+    return out;
+  }
+
+  function readDeepLink() {
+    var params = parseQuery(window.location.search || '');
+    var hash = String(window.location.hash || '');
+    if (hash.indexOf('=') !== -1) {
+      var hp = parseQuery(hash);
+      for (var k in hp) {
+        if (Object.prototype.hasOwnProperty.call(hp, k) && !Object.prototype.hasOwnProperty.call(params, k)) params[k] = hp[k];
+      }
+    }
+    var dl = { day: null, tab: null };
+    var rawDay = String(params.day == null ? '' : params.day).replace(/^\s+|\s+$/g, '');
+    var dm = /^0?([1-9]|1[0-4])$/.exec(rawDay);
+    if (dm) dl.day = dm[1].length === 1 ? '0' + dm[1] : dm[1];
+    var rawTab = String(params.tab == null ? '' : params.tab).replace(/^\s+|\s+$/g, '').toLowerCase();
+    if (rawTab === 'pron' || rawTab === 'sound' || rawTab === 'cards' || rawTab === 'card') dl.tab = 'cards';
+    else if (rawTab === 'quiz') dl.tab = 'quiz';
+    else if (rawTab === 'progress' || rawTab === 'prog') dl.tab = 'progress';
+    return dl;
+  }
+
   /* ───────── initial state (read only — no localStorage writes on load) ───────── */
   syncTopH();
   updateHeardCount();
   updateQuizStats();
   updateProgress(false);
   renderQuizChooser();
-  var initDay = sess.get('sg_day');
+  var deep = readDeepLink();
+  var initDay = deep.day || sess.get('sg_day');
   if (!/^(0[1-9]|1[0-4])$/.test(initDay || '')) initDay = '01';
   selectDay(initDay, false);
-  var initTab = sess.get('sg_tab');
+  var initTab = deep.tab || sess.get('sg_tab');
   if (initTab !== 'cards' && initTab !== 'quiz' && initTab !== 'progress') initTab = 'cards';
+  /* tab=quiz + a day: go straight into that day's 10-question set */
+  if (initTab === 'quiz' && deep.day) startQuiz(deep.day);
   selectTab(initTab, true);
+  /* bring the selected Day chip into view (horizontal chip strip) */
+  if (deep.day) {
+    var initChip = dayChips.filter(function (c) { return c.dataset.day === initDay; })[0];
+    if (initChip && typeof initChip.scrollIntoView === 'function') {
+      try { initChip.scrollIntoView({ inline: 'center', block: 'nearest' }); }
+      catch (e) { initChip.scrollIntoView(); }
+    }
+  }
 })();
 </script>
 <script>
