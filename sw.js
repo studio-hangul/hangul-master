@@ -1,5 +1,5 @@
 /* studio-hangul · ハングルマスター — service worker (offline-first app shell + 72 audio clips) */
-const CACHE = 'studio-hangul-hangul-master-v5';
+const CACHE = 'studio-hangul-hangul-master-v6';
 
 const CORE = [
   './',
