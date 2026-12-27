@@ -3,8 +3,10 @@
 韓国語学習者向けのハングル・韓国語ウェブアプリ（Part 1〜4 · Day 01–49 の 49日）。
 発音カード（Part 1 音声72）・수채 발음 그림 16장・会話/表現/ポイント/もんだい（Part 2–4 音声560）・
 クイズ（Part 1 140問＋総合、Part 2–4 各日10問＋Part 総合）を収録した、オフライン対応の PWA です。
+v7.1 で 1 文字の 手書き判定（37 問: Part 1 の 単一字母 24＋単純音節 4、Part 2–4 の 空欄 9）と
+`4択で 答える` 切かえ（2 回 つづけて おしい ときは 案内バナー）を 追加しました。手書き判定は 100% クライアント側です。
 
-## 構成 (v7)
+## 構成 (v7.1)
 
 - `index.html` — アプリ本体（単一HTML、CSS/JS 同梱）
 - `content/part1.json` 〜 `content/part4.json` — 学習データ（SSOT: workbook_v3 の Python データから抽出）
@@ -12,7 +14,7 @@
 - `audio/p2/` `audio/p3/` `audio/p4/` — Part 2〜4 音声（各日 会話8・表現6・おまけ2）
 - `assets/pron/` — 수채 발음 그림 16장（512px WebP q80）
 - `manifest.json` / `sw.js` — PWA マニフェストとオフラインキャッシュ
-  - `hm-shell-v7`（画面＋content JSON＋アイコン）· `hm-p1-media-v1`（Part 1 音声＋発音の絵）
+  - `hm-shell-v7.1`（画面＋content JSON＋アイコン＋手書き判定エンジン）· `hm-p1-media-v1`（Part 1 音声＋発音の絵）
   - `hm-p2-audio-v1` · `hm-p3-audio-v1` · `hm-p4-audio-v1`（Part を 初めて 開いた ときに 保存）
 - `icons/` — アプリアイコン（192 / 512 / maskable / apple-touch-icon）
 - `.nojekyll` — GitHub Pages でそのまま配信するための空ファイル

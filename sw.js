@@ -1,13 +1,13 @@
-/* studio-hangul · ハングルマスター v7 — service worker
+/* studio-hangul · ハングルマスター v7.1 — service worker
    caches (app prefix hm- only):
-     hm-shell-v7      app shell + content JSON + icons
+     hm-shell-v7.1    app shell + content JSON + icons (手書き判定 入り)
      hm-p1-media-v1   Part 1 audio (72) + watercolor pronunciation art (16 WebP)
      hm-p2-audio-v1   Part 2 audio (Day 15–23)
      hm-p3-audio-v1   Part 3 audio (Day 24–36)
      hm-p4-audio-v1   Part 4 audio (Day 37–49)
    Required files (shell + Part 1 media) abort the install when any fetch fails. */
 const PREFIX = 'hm-';
-const CACHE_SHELL = 'hm-shell-v7';
+const CACHE_SHELL = 'hm-shell-v7.1';
 const CACHE_P1 = 'hm-p1-media-v1';
 const PART_CACHES = { 2: 'hm-p2-audio-v1', 3: 'hm-p3-audio-v1', 4: 'hm-p4-audio-v1' };
 const KNOWN = [CACHE_SHELL, CACHE_P1, PART_CACHES[2], PART_CACHES[3], PART_CACHES[4]];
