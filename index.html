@@ -805,7 +805,7 @@ h2.sec-h2 {
 .seq-btn .st small { font-size: 11px; color: var(--muted); }
 .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 
-/* ── 手書き 判定 (v7.1: 1文字 手書き + 4択 切かえ) ────────── */
+/* ── 手書き 判定 (v7.2: Google Input Tools 非同期 判定 + 4択 切かえ) ── */
 .hw { margin: 2px 0 12px; }
 .hw-lead { margin: 0 2px 8px; font-size: 12.5px; font-weight: 700; color: var(--part); line-height: 1.5; }
 .hw-board {
@@ -836,6 +836,21 @@ h2.sec-h2 {
 .hw-slot { display: inline-block; min-width: 42px; height: 30px; border-bottom: 2px solid var(--part); border-radius: 4px 4px 0 0; background: var(--part-soft); vertical-align: -6px; }
 .hw.is-correct .hw-tools, .hw.is-correct .hw-judge { opacity: .4; pointer-events: none; }
 .hw.is-correct .hw-canvas { cursor: default; }
+.hw-judge:disabled { opacity: .65; cursor: default; }
+.hw-fb-off { border-color: var(--part); background: var(--part-soft); }
+.hw-fb-off b, .hw-fb-off span { color: var(--ink); }
+.hw-switch.hw-attn, .hw-banner-btn.hw-attn {
+  border-color: var(--part);
+  box-shadow: 0 0 0 3px var(--part-soft);
+  animation: hwAttn 1.1s ease-in-out infinite;
+}
+@keyframes hwAttn {
+  0%, 100% { box-shadow: 0 0 0 2px var(--part-soft); }
+  50% { box-shadow: 0 0 0 7px var(--part-soft); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-switch.hw-attn, .hw-banner-btn.hw-attn { animation: none; box-shadow: 0 0 0 4px var(--part-soft); }
+}
 @media (min-width: 720px) { .hw-board { max-width: 360px; } }
 
 /* ── PROGRESS ──────────────────────────────────────────── */
@@ -940,24 +955,26 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 <audio id="player" preload="none"></audio>
 
 <script>
-/* ── studio-hangul · ハングルマスター v7.1 — 手書き判定エンジン ────────────────
-   100% クライアント側（外部 API・外部モデル 0 円 / オフラインで動作）。
-   判定の順番:
-     ① 構造・幾何ルール (RULE)  — 画数・たて/よこ 比・交差・端の 位置・むすんだ 輪
-        → ㅏ↔ㅓ, ㅗ↔ㅜ, ㅑ↔ㅕ, ㅛ↔ㅠ, ㄱ↔ㄴ, ㅐ↔ㅔ, ㄷ↔ㅁ, ㅇ vs 直線 の 鏡像・類似 誤答を 弾く
-     ② テンプレート照合 — バウンディングボックス正規化 → 距離変換 (Distance Transform) の
-        双方向 Chamfer 距離を 正解 と 紛らわしい 候補 (CONF) で 比較。
-        正解が 候補より はっきり 良い (= 距離が 小さい) ときだけ 正解。
-   ─────────────────────────────────────────────────────────────────────── */
+/* ── studio-hangul · ハングルマスター v7.2 — 手書き判定 (Google Input Tools) ────────
+   Google Input Tools Handwriting API (language: "ko") を 1順位で 使う。
+   ・入力: pointer で 集めた strokes = [ [ [x, y, t(ms)], ... ], ... ]
+       x, y は キャンバス の 0..1 正規化座標 / t は 最初の pointerdown から の 相対 ms。
+   ・判定: 応答 candidates を 正規化 (NFC・空白/記号 除去・字母 互換) して
+       上から TOP_N=3 個 以内 に 正解 が あれば 正解。
+       ただし 正解 より 上 の 順位 に 紛らわしい 文字 (CONF: ㅏ↔ㅓ, ㅗ↔ㅜ, ㄱ↔ㄴ など)
+       が ある とき は 誤答 (鏡像 防止)。実測: きれいな 22 字 22/22 (100%) / 難しめ の 揺れ 73%
+   ・オフライン / タイムアウト / 通信エラー の とき は 判定 せず reason:'offline' を 返す
+     (アプリ は 4択で 答える へ 案内 する。オフライン の 規則 判定 は しない)。
+   ─────────────────────────────────────────────────────────────────────────── */
 (function (global) {
   'use strict';
 
-  var VERSION = '7.1-hw1';
+  var VERSION = '7.2-hw-google';
+  var API_URL = 'https://inputtools.google.com/request?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8';
+  var TIMEOUT_MS = 4500;   /* AbortController タイムアウト (ms) */
+  var TOP_N = 3;           /* candidates[0..TOP_N-1] まで 正解 と みなす */
+  var GUIDE = 300;         /* writing_guide の 既定 サイズ (px) */
 
-  /* ── 手書き対象 37 問 ─────────────────────────────────────────────────
-     Part 1: 単一字母 24 + 単純音節 4 (아 어 오 으) = 28
-       ※ パッチムのある 5 問 (꼳 옫 낟 삼 옫) は 発音表記の 問題なので 対象外。
-     Part 2–4: blank の 1 文字 9 問 (4択 の 選択肢 c[0]=正解) ───────────── */
   var QUIZ_HW = {
     '01-q04': { t: '오' }, '01-q06': { t: '어' }, '01-q09': { t: '아' }, '02-q07': { t: '으' },
     '03-q08': { t: 'ㅑ' }, '03-q09': { t: 'ㅓ' },
@@ -981,7 +998,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     '44-q05': { t: '할', c: ['할', '한', '하', '해'] }
   };
 
-  /* ── 紛らわしい 候補（正解より はっきり 良ければ 誤答） ──────────────── */
+  /* ── 紛らわしい 文字（正解より 上 の 順位 に 出たら 誤答 = 鏡像 防止） ─────── */
   var CONF = {
     'ㅏ': ['ㅓ', 'ㅑ', 'ㅣ', 'ㅐ'],
     'ㅓ': ['ㅏ', 'ㅕ', 'ㅣ', 'ㅔ'],
@@ -1061,1106 +1078,182 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     '안': ['한', '안', '아']
   };
 
-  /* ── 判定パラメータ ─────────────────────────────────────────────── */
-  var G = 64;            /* 照合グリッド */
-  var CAP = 5.2;         /* Chamfer 距離の 上限 (セル) */
-  var RD = 0.8;          /* 線の 太さ の ちがい ぶんの 許容 */
-  var BAND = 1.2;        /* これより 近い ずれは 0 と みなす (手書き の 揺れ) */
-  var MAX_D = 2.1;       /* これより 遠ければ 似ていない */
-  var MARGIN = 0.25;     /* 正解は 候補より これだけ 良い 必要がある (絶対差) */
-  var REL_MARGIN = 0.80; /* または 候補の 0.8 倍 以下 (相対比) */
+  /* ── 文字 の 正規化 ──────────────────────────────────────────────
+     Google の 候補 は 「ㅏ 」「ㅏ-」「오.」「\u1106」 の ように 空白・記号・
+     字母 (結合形) が 混ざる。ハングル だけ を 取り出し、結合字母 は 互換字母 へ。 */
+  var JAMO_MAP = {
+    0x1100: 'ㄱ', 0x1101: 'ㄲ', 0x1102: 'ㄴ', 0x1103: 'ㄷ', 0x1104: 'ㄸ', 0x1105: 'ㄹ',
+    0x1106: 'ㅁ', 0x1107: 'ㅂ', 0x1108: 'ㅃ', 0x1109: 'ㅅ', 0x110A: 'ㅆ', 0x110B: 'ㅇ',
+    0x110C: 'ㅈ', 0x110D: 'ㅉ', 0x110E: 'ㅊ', 0x110F: 'ㅋ', 0x1110: 'ㅌ', 0x1111: 'ㅍ', 0x1112: 'ㅎ',
+    0x1161: 'ㅏ', 0x1162: 'ㅐ', 0x1163: 'ㅑ', 0x1164: 'ㅒ', 0x1165: 'ㅓ', 0x1166: 'ㅔ', 0x1167: 'ㅕ',
+    0x1168: 'ㅖ', 0x1169: 'ㅗ', 0x116A: 'ㅘ', 0x116B: 'ㅙ', 0x116C: 'ㅚ', 0x116D: 'ㅛ', 0x116E: 'ㅜ',
+    0x116F: 'ㅝ', 0x1170: 'ㅞ', 0x1171: 'ㅟ', 0x1172: 'ㅠ', 0x1173: 'ㅡ', 0x1174: 'ㅢ', 0x1175: 'ㅣ',
+    0x11A8: 'ㄱ', 0x11A9: 'ㄲ', 0x11AA: 'ㄳ', 0x11AB: 'ㄴ', 0x11AC: 'ㄵ', 0x11AD: 'ㄶ', 0x11AE: 'ㄷ',
+    0x11AF: 'ㄹ', 0x11B0: 'ㄺ', 0x11B1: 'ㄻ', 0x11B2: 'ㄼ', 0x11B3: 'ㄽ', 0x11B4: 'ㄾ', 0x11B5: 'ㄿ',
+    0x11B6: 'ㅀ', 0x11B7: 'ㅁ', 0x11B8: 'ㅂ', 0x11B9: 'ㅄ', 0x11BA: 'ㅅ', 0x11BB: 'ㅆ', 0x11BC: 'ㅇ',
+    0x11BD: 'ㅈ', 0x11BE: 'ㅊ', 0x11BF: 'ㅋ', 0x11C0: 'ㅌ', 0x11C1: 'ㅍ', 0x11C2: 'ㅎ'
+  };
 
-  /* ── 道具 ───────────────────────────────────────────────────────── */
-  function dist(ax, ay, bx, by) { return Math.sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
-
-  function ptSeg(px, py, s) {
-    var vx = s.x1 - s.x0, vy = s.y1 - s.y0;
-    var L2 = vx * vx + vy * vy;
-    var t = L2 ? ((px - s.x0) * vx + (py - s.y0) * vy) / L2 : 0;
-    if (t < 0) t = 0; else if (t > 1) t = 1;
-    var qx = s.x0 + t * vx, qy = s.y0 + t * vy;
-    return Math.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy));
-  }
-  function segSegDist(a, b) {
-    return Math.min(ptSeg(a.x0, a.y0, b), ptSeg(a.x1, a.y1, b), ptSeg(b.x0, b.y0, a), ptSeg(b.x1, b.y1, a));
+  function isHangulCode(cp) {
+    return (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0x3131 && cp <= 0x318E);
   }
 
-  function rdp(pts, eps) {
-    if (pts.length < 3) return pts.slice();
-    var keep = new Uint8Array(pts.length);
-    keep[0] = 1; keep[pts.length - 1] = 1;
-    var stack = [[0, pts.length - 1]];
-    while (stack.length) {
-      var pr = stack.pop(), a = pr[0], b = pr[1];
-      var ax = pts[a][0], ay = pts[a][1], bx = pts[b][0], by = pts[b][1];
-      var vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
-      var maxD = -1, idx = -1;
-      for (var i = a + 1; i < b; i++) {
-        var px = pts[i][0] - ax, py = pts[i][1] - ay;
-        var t = L2 ? (px * vx + py * vy) / L2 : 0;
-        if (t < 0) t = 0; else if (t > 1) t = 1;
-        var dd = Math.sqrt((px - t * vx) * (px - t * vx) + (py - t * vy) * (py - t * vy));
-        if (dd > maxD) { maxD = dd; idx = i; }
-      }
-      if (maxD > eps && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+  /* ハングル だけ を 残す (NFC → 結合字母 を 互換字母 へ) */
+  function normKo(s) {
+    var t = String(s == null ? '' : s);
+    try { if (t.normalize) t = t.normalize('NFC'); } catch (e) {}
+    var out = '';
+    for (var i = 0; i < t.length; i++) {
+      var cp = t.charCodeAt(i);
+      if (isHangulCode(cp)) { out += t.charAt(i); continue; }
+      var m = JAMO_MAP[cp];
+      if (m) out += m;
     }
-    var out = [];
-    for (var k = 0; k < pts.length; k++) if (keep[k]) out.push(pts[k]);
     return out;
   }
 
-  /* ── 前処理: ストロークの 掃除 ──────────────────────────────────── */
-  function clean(strokes) {
-    var out = [];
-    if (!strokes || !strokes.length) return out;
+  /* 誤答 の とき に 見せる 「読まれた 文字」: ハングル 1〜2 文字 の とき だけ (記号・数字 は null) */
+  function displayKo(clean) {
+    if (!clean) return null;
+    if (clean.length <= 2) return clean;
+    return clean.charAt(0);
+  }
+
+  /* ── ink (API へ 送る 形) を 作る ─────────────────────────────── */
+  function buildInk(strokes, width, height) {
+    var W = Number(width) > 0 ? Math.round(Number(width)) : GUIDE;
+    var H = Number(height) > 0 ? Math.round(Number(height)) : GUIDE;
+    if (W < 10) W = GUIDE;
+    if (H < 10) H = GUIDE;
+    var ink = [], count = 0, tAuto = 0;
+    if (!strokes || !strokes.length) return { ink: ink, count: 0, W: W, H: H };
     for (var i = 0; i < strokes.length; i++) {
-      var src = strokes[i], st = [];
-      if (!src || !src.length) continue;
-      for (var j = 0; j < src.length; j++) {
-        var p = src[j];
+      var st = strokes[i];
+      if (!st || !st.length) continue;
+      var xs = [], ys = [], ts = [];
+      for (var j = 0; j < st.length; j++) {
+        var p = st[j];
         if (!p || p.length < 2) continue;
         var x = Number(p[0]), y = Number(p[1]);
         if (!isFinite(x) || !isFinite(y)) continue;
-        if (!st.length || dist(x, y, st[st.length - 1][0], st[st.length - 1][1]) > 0.004) st.push([x, y]);
+        var tt = (p.length > 2 && isFinite(Number(p[2]))) ? Math.max(0, Number(p[2])) : tAuto;
+        xs.push(Math.round(x * W * 10) / 10);
+        ys.push(Math.round(y * H * 10) / 10);
+        ts.push(Math.round(tt));
+        tAuto = tt + 16;
+        count++;
       }
-      if (st.length) out.push(st);
+      if (xs.length) ink.push([xs, ys, ts]);
     }
-    return out;
+    return { ink: ink, count: count, W: W, H: H };
   }
 
-  /* ストロークを 等間隔に ならし、 上下左右の 小さな ぶれを ならす */
-  function smoothStroke(pts, M) {
-    if (pts.length < 2) return pts.slice();
-    var step = 0.012 * M, i, j;
-    var rs = [pts[0]];
-    for (i = 1; i < pts.length; i++) {
-      var x0 = pts[i - 1][0], y0 = pts[i - 1][1], x1 = pts[i][0], y1 = pts[i][1];
-      var d = dist(x0, y0, x1, y1);
-      var n = Math.max(1, Math.round(d / step));
-      for (j = 1; j <= n; j++) rs.push([x0 + (x1 - x0) * j / n, y0 + (y1 - y0) * j / n]);
-    }
-    if (rs.length < 4) return rs;
-    for (var pass = 0; pass < 2; pass++) {
-      var out = [rs[0]];
-      for (i = 1; i < rs.length - 1; i++) {
-        out.push([(rs[i - 1][0] + 2 * rs[i][0] + rs[i + 1][0]) / 4, (rs[i - 1][1] + 2 * rs[i][1] + rs[i + 1][1]) / 4]);
-      }
-      out.push(rs[rs.length - 1]);
-      rs = out;
-    }
-    return rs;
+  /* ── 応答 から 候補 配列 を 取り出す ──────────────────────────────
+     ["SUCCESS", [["id", ["ㅏ","ㅏ ","ㅏ-"], [], {"is_html_escaped":false}]]] */
+  function parseResponse(data) {
+    if (!data || !data.length || data[0] !== 'SUCCESS') return null;
+    var arr = data[1];
+    if (!arr || !arr.length || !arr[0] || !arr[0].length) return null;
+    var cands = arr[0][1];
+    if (!cands || !cands.length) return [];
+    return cands.map(function (c) { return String(c); });
   }
 
-  /* ── ① 構造・幾何の 特徴 ─────────────────────────────────────────── */
-  function analyze(strokes) {
-    var i, j, k;
-    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    var inkLen = 0;
-    for (i = 0; i < strokes.length; i++) {
-      var s = strokes[i];
-      for (j = 0; j < s.length; j++) {
-        if (s[j][0] < x0) x0 = s[j][0];
-        if (s[j][0] > x1) x1 = s[j][0];
-        if (s[j][1] < y0) y0 = s[j][1];
-        if (s[j][1] > y1) y1 = s[j][1];
-      }
-      for (j = 1; j < s.length; j++) inkLen += dist(s[j - 1][0], s[j - 1][1], s[j][0], s[j][1]);
+  /* ── 候補 の 判定 ────────────────────────────────────────────────
+     正解 (accepted): 正規化 した 正解 が candidates[0..TOP_N-1] に あり、
+       かつ それ より 上 の 順位 に 紛らわしい 文字 (CONF) が ない こと。 */
+  function evaluate(cands, target) {
+    var nt = normKo(target);
+    var clean = [];
+    for (var i = 0; i < cands.length; i++) clean.push(normKo(cands[i]));
+
+    var idx = -1;
+    for (var j = 0; j < clean.length; j++) {
+      if (clean[j] === nt) { idx = j; break; }
     }
-    var W = x1 - x0, H = y1 - y0;
-    if (!isFinite(W) || !isFinite(H)) return null;
-    var M = Math.max(W, H);
-    if (M < 0.08) return null;                 /* 何も 書いていない */
-    var degenerate = (W < 0.05 * M || H < 0.05 * M) ? true : false;
 
-    var F = {
-      x0: x0, y0: y0, x1: x1, y1: y1, W: W, H: H, M: M,
-      aspect: W / H, inkLen: inkLen, nStrokes: strokes.length,
-      degenerate: degenerate, segs: [], diag: [], dots: [], rings: [], loops: []
-    };
-    if (degenerate) return F;
-
-    var eps = 0.032 * Math.sqrt(W * W + H * H);
-    var norm = function (px, py) { return [(px - x0) / W, (py - y0) / H]; };
-
-    for (i = 0; i < strokes.length; i++) {
-      var st = strokes[i];
-      var sw = 0, sh = 0, sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity, plen = 0;
-      for (j = 0; j < st.length; j++) {
-        if (st[j][0] < sx0) sx0 = st[j][0];
-        if (st[j][0] > sx1) sx1 = st[j][0];
-        if (st[j][1] < sy0) sy0 = st[j][1];
-        if (st[j][1] > sy1) sy1 = st[j][1];
-        if (j) plen += dist(st[j - 1][0], st[j - 1][1], st[j][0], st[j][1]);
-      }
-      sw = sx1 - sx0; sh = sy1 - sy0;
-      var sdiag = Math.sqrt(sw * sw + sh * sh);
-      var endD = dist(st[0][0], st[0][1], st[st.length - 1][0], st[st.length - 1][1]);
-      var isRing = (plen >= 1.5 * sdiag && endD <= 0.30 * sdiag && Math.min(sw, sh) >= 0.18 * Math.max(sw, sh) && sdiag >= 0.2 * M);
-
-      if (isRing) {
-        /* 符号付き 面積 (正規化座標) */
-        var area = 0, cx = 0, cy = 0;
-        for (j = 0; j < st.length; j++) {
-          var a = norm(st[j][0], st[j][1]);
-          var b = norm(st[(j + 1) % st.length][0], st[(j + 1) % st.length][1]);
-          area += a[0] * b[1] - b[0] * a[1];
-          cx += a[0]; cy += a[1];
+    var confList = CONF[target] || CONF[nt] || [];
+    var confIdx = -1, confChar = null;
+    for (var k = 0; k < confList.length; k++) {
+      var cc = normKo(confList[k]);
+      if (!cc) continue;
+      for (var m = 0; m < clean.length; m++) {
+        if (clean[m] === cc) {
+          if (confIdx < 0 || m < confIdx) { confIdx = m; confChar = confList[k]; }
+          break;
         }
-        area = Math.abs(area) / 2;
-        var rw = sw / W, rh = sh / H;
-        F.rings.push({ x: cx / st.length, y: cy / st.length, areaRatio: area / (rw * rh || 1), w: rw, h: rh });
-        continue;                               /* 輪 ストロークは 直線 特徴から 外す */
       }
+    }
 
-      if (plen < 0.06 * M) {                    /* 点 (dot) */
-        var c0 = norm((sx0 + sx1) / 2, (sy0 + sy1) / 2);
-        F.dots.push({ x: c0[0], y: c0[1], len: plen });
-        continue;
-      }
+    var mirrorBlocked = (idx >= 0 && confIdx >= 0 && confIdx < idx);
+    var accepted = (idx >= 0 && idx < TOP_N && !mirrorBlocked);
 
-      var simp = rdp(smoothStroke(st, M), eps);
-      var cur = null, curKind = null;
-      var flush = function () {
-        if (!cur) return;
-        if (curKind === 'd') {
-          if (cur.lenC >= 0.2 * M) {
-            F.diag.push(cur);
-          } else if (cur.lx <= 0.55 * cur.ly) {
-            /* 角の 丸みで 斜めに なった 短い つなぎ → 縦 として 扱う */
-            cur.vv = true; cur.hh = false; F.segs.push(cur);
-          } else if (cur.ly <= 0.55 * cur.lx) {
-            cur.hh = true; cur.vv = false; F.segs.push(cur);
-          }
-        }
-        else if (cur.lenC >= 0.035 * M) F.segs.push(cur);
-        cur = null; curKind = null;
+    var recognized = null;
+    for (var n = 0; n < clean.length; n++) {
+      if (clean[n]) { recognized = displayKo(clean[n]); break; }
+    }
+
+    if (accepted) {
+      return {
+        ok: true, reason: 'ok', source: 'google', rank: idx,
+        recognized: displayKo(clean[idx]), candidates: clean
       };
-      for (j = 1; j < simp.length; j++) {
-        var p0 = norm(simp[j - 1][0], simp[j - 1][1]);
-        var p1 = norm(simp[j][0], simp[j][1]);
-        var dx = p1[0] - p0[0], dy = p1[1] - p0[1];
-        var lx = Math.abs(dx) * W, ly = Math.abs(dy) * H;
-        var lenC = Math.sqrt(lx * lx + ly * ly);
-        if (lenC < 0.035 * M) continue;
-        var ndx = Math.abs(dx), ndy = Math.abs(dy);
-        var hh = (ndy <= 0.18 * ndx) && lx >= 0.05 * M;
-        var vv = (!hh) && (ndx <= 0.18 * ndy) && ly >= 0.05 * M;
-        var kind = hh ? 'h' : (vv ? 'v' : 'd');
-        if (cur && kind === curKind) {
-          /* 同じ 向きの 続きは 1 本に まとめる (細かい ぶれで 分割 されない) */
-          cur.x1 = p1[0]; cur.y1 = p1[1];
-          cur.lx += lx; cur.ly += ly; cur.lenC += lenC;
-          cur.ox = Math.min(cur.ox, p0[0], p1[0]); cur.hx = Math.max(cur.hx, p0[0], p1[0]);
-          cur.oy = Math.min(cur.oy, p0[1], p1[1]); cur.hy = Math.max(cur.hy, p0[1], p1[1]);
-          cur.mx = (cur.ox + cur.hx) / 2; cur.my = (cur.oy + cur.hy) / 2;
-        } else {
-          flush();
-          curKind = kind;
-          cur = {
-            x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1],
-            lx: lx, ly: ly, lenC: lenC, hh: hh, vv: vv,
-            ox: Math.min(p0[0], p1[0]), oy: Math.min(p0[1], p1[1]),
-            hx: Math.max(p0[0], p1[0]), hy: Math.max(p0[1], p1[1]),
-            mx: (p0[0] + p1[0]) / 2, my: (p0[1] + p1[1]) / 2
-          };
-        }
-      }
-      flush();
     }
-
-    /* ラスタライズ (距離変換 用) */
-    F.ink = raster(strokes, x0, y0, W, H, G);
-    F.dt = dtOf(F.ink, G);
-    var ho = holesOf(F.ink, G);
-    F.holes = ho.list.length;
-    for (i = 0; i < ho.list.length; i++) {
-      F.loops.push({ x: ho.list[i].x, y: ho.list[i].y, kind: 'hole' });
-    }
-    for (i = 0; i < F.rings.length; i++) {
-      var r = F.rings[i], dup = false;
-      for (j = 0; j < F.loops.length; j++) {
-        if (dist(r.x, r.y, F.loops[j].x, F.loops[j].y) < 0.14) { dup = true; break; }
-      }
-      if (!dup) F.loops.push({ x: r.x, y: r.y, kind: 'ring', areaRatio: r.areaRatio });
-    }
-    /* 面積比 の 情報を 穴 にも 付ける */
-    for (i = 0; i < F.loops.length; i++) {
-      if (F.loops[i].kind === 'hole') {
-        for (j = 0; j < F.rings.length; j++) {
-          if (dist(F.rings[j].x, F.rings[j].y, F.loops[i].x, F.loops[i].y) < 0.14) { F.loops[i].areaRatio = F.rings[j].areaRatio; break; }
-        }
-      }
-    }
-    return F;
+    return {
+      ok: false, reason: 'wrong', source: 'google', rank: idx,
+      mirror: mirrorBlocked, conf: mirrorBlocked ? confChar : null,
+      recognized: recognized, candidates: clean
+    };
   }
 
-  function raster(strokes, x0, y0, W, H, g) {
-    var ink = new Uint8Array(g * g);
-    var map = function (px, py) { return [1 + ((px - x0) / W) * (g - 3), 1 + ((py - y0) / H) * (g - 3)]; };
-    var R = 0.85;
-    for (var i = 0; i < strokes.length; i++) {
-      var st = strokes[i];
-      if (st.length === 1) {
-        var q = map(st[0][0], st[0][1]);
-        stamp(ink, g, q[0], q[1], 1.3);
-        continue;
-      }
-      for (var j = 1; j < st.length; j++) {
-        var a = map(st[j - 1][0], st[j - 1][1]);
-        var b = map(st[j][0], st[j][1]);
-        var minx = Math.max(0, Math.floor(Math.min(a[0], b[0]) - R - 1));
-        var maxx = Math.min(g - 1, Math.ceil(Math.max(a[0], b[0]) + R + 1));
-        var miny = Math.max(0, Math.floor(Math.min(a[1], b[1]) - R - 1));
-        var maxy = Math.min(g - 1, Math.ceil(Math.max(a[1], b[1]) + R + 1));
-        var vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
-        for (var yy = miny; yy <= maxy; yy++) {
-          for (var xx = minx; xx <= maxx; xx++) {
-            var t = ((xx - a[0]) * vx + (yy - a[1]) * vy) / L2;
-            if (t < 0) t = 0; else if (t > 1) t = 1;
-            var dx = xx - (a[0] + t * vx), dy = yy - (a[1] + t * vy);
-            if (dx * dx + dy * dy <= R * R) ink[yy * g + xx] = 1;
-          }
-        }
-      }
+  /* ── 非同期 判定 (Google Input Tools Handwriting API) ──────────────
+     返り値 (Promise):
+       { ok:true,  reason:'ok',      recognized, rank, candidates }
+       { ok:false, reason:'empty',   source:'local' }             … 空 / 点 1 個
+       { ok:false, reason:'wrong',   recognized|null, mirror, … }   … 誤答
+       { ok:false, reason:'offline', error }                      … 通信 できない */
+  function recognizeAsync(strokes, width, height, target) {
+    var built = buildInk(strokes, width, height);
+    if (built.count < 2) {
+      return Promise.resolve({ ok: false, reason: 'empty', source: 'local' });
     }
-    return ink;
-  }
-  function stamp(ink, g, cx, cy, r) {
-    var r2 = r * r;
-    for (var yy = Math.max(0, Math.floor(cy - r)); yy <= Math.min(g - 1, Math.ceil(cy + r)); yy++) {
-      for (var xx = Math.max(0, Math.floor(cx - r)); xx <= Math.min(g - 1, Math.ceil(cx + r)); xx++) {
-        var dx = xx - cx, dy = yy - cy;
-        if (dx * dx + dy * dy <= r2) ink[yy * g + xx] = 1;
-      }
+    if (typeof fetch !== 'function') {
+      return Promise.resolve({ ok: false, reason: 'offline', error: 'fetch unavailable' });
     }
-  }
-
-  /* Zhang-Suen 細線化 (テンプレートを 線の 中心に そろえる) */
-  function thin(ink, w, h) {
-    var img = new Uint8Array(ink);
-    var changed = true, iter = 0;
-    while (changed && iter < 80) {
-      changed = false; iter++;
-      for (var step = 0; step < 2; step++) {
-        var del = [];
-        for (var y = 1; y < h - 1; y++) {
-          for (var x = 1; x < w - 1; x++) {
-            var i = y * w + x;
-            if (!img[i]) continue;
-            var p2 = img[i - w], p3 = img[i - w + 1], p4 = img[i + 1], p5 = img[i + w + 1],
-                p6 = img[i + w], p7 = img[i + w - 1], p8 = img[i - 1], p9 = img[i - w - 1];
-            var B = p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9;
-            if (B < 2 || B > 6) continue;
-            var A = (p2 === 0 && p3 ? 1 : 0) + (p3 === 0 && p4 ? 1 : 0) + (p4 === 0 && p5 ? 1 : 0) + (p5 === 0 && p6 ? 1 : 0) +
-                    (p6 === 0 && p7 ? 1 : 0) + (p7 === 0 && p8 ? 1 : 0) + (p8 === 0 && p9 ? 1 : 0) + (p9 === 0 && p2 ? 1 : 0);
-            if (A !== 1) continue;
-            if (step === 0) { if (p2 && p4 && p6) continue; if (p4 && p6 && p8) continue; }
-            else { if (p2 && p4 && p8) continue; if (p2 && p6 && p8) continue; }
-            del.push(i);
-          }
-        }
-        if (del.length) { changed = true; for (var k = 0; k < del.length; k++) img[del[k]] = 0; }
-      }
-    }
-    return img;
-  }
-
-  /* 距離変換 (2 パス Chamfer 3-4 近似) */
-  function dtOf(ink, g) {
-    var INF = 1e9, d = new Float32Array(g * g), x, y, i, v;
-    for (i = 0; i < g * g; i++) d[i] = ink[i] ? 0 : INF;
-    for (y = 0; y < g; y++) {
-      for (x = 0; x < g; x++) {
-        i = y * g + x; v = d[i];
-        if (x > 0 && d[i - 1] + 1 < v) v = d[i - 1] + 1;
-        if (y > 0 && d[i - g] + 1 < v) v = d[i - g] + 1;
-        if (x > 0 && y > 0 && d[i - g - 1] + 1.4142 < v) v = d[i - g - 1] + 1.4142;
-        if (x < g - 1 && y > 0 && d[i - g + 1] + 1.4142 < v) v = d[i - g + 1] + 1.4142;
-        d[i] = v;
-      }
-    }
-    for (y = g - 1; y >= 0; y--) {
-      for (x = g - 1; x >= 0; x--) {
-        i = y * g + x; v = d[i];
-        if (x < g - 1 && d[i + 1] + 1 < v) v = d[i + 1] + 1;
-        if (y < g - 1 && d[i + g] + 1 < v) v = d[i + g] + 1;
-        if (x < g - 1 && y < g - 1 && d[i + g + 1] + 1.4142 < v) v = d[i + g + 1] + 1.4142;
-        if (x > 0 && y < g - 1 && d[i + g - 1] + 1.4142 < v) v = d[i + g - 1] + 1.4142;
-        d[i] = v;
-      }
-    }
-    return d;
-  }
-
-  /* 囲まれた 背景 (穴) = 閉じた 輪 の 数 */
-  function holesOf(ink, g) {
-    var dil = new Uint8Array(g * g), x, y, i, xx, yy;
-    for (y = 0; y < g; y++) {
-      for (x = 0; x < g; x++) {
-        if (!ink[y * g + x]) continue;
-        for (yy = Math.max(0, y - 1); yy <= Math.min(g - 1, y + 1); yy++) {
-          for (xx = Math.max(0, x - 1); xx <= Math.min(g - 1, x + 1); xx++) dil[yy * g + xx] = 1;
-        }
-      }
-    }
-    var seen = new Uint8Array(g * g), stack = [];
-    for (x = 0; x < g; x++) { stack.push(x); stack.push((g - 1) * g + x); }
-    for (y = 0; y < g; y++) { stack.push(y * g); stack.push(y * g + g - 1); }
-    while (stack.length) {
-      i = stack.pop();
-      if (seen[i] || dil[i]) continue;
-      seen[i] = 1;
-      x = i % g; y = (i - x) / g;
-      if (x > 0) stack.push(i - 1);
-      if (x < g - 1) stack.push(i + 1);
-      if (y > 0) stack.push(i - g);
-      if (y < g - 1) stack.push(i + g);
-    }
-    var list = [], vis = new Uint8Array(g * g);
-    for (i = 0; i < g * g; i++) {
-      if (seen[i] || dil[i] || vis[i]) continue;
-      var q = [i], n = 0, sx = 0, sy = 0;
-      vis[i] = 1;
-      while (q.length) {
-        var j = q.pop(); n++;
-        var jx = j % g, jy = (j - jx) / g; sx += jx; sy += jy;
-        if (jx > 0 && !seen[j - 1] && !dil[j - 1] && !vis[j - 1]) { vis[j - 1] = 1; q.push(j - 1); }
-        if (jx < g - 1 && !seen[j + 1] && !dil[j + 1] && !vis[j + 1]) { vis[j + 1] = 1; q.push(j + 1); }
-        if (jy > 0 && !seen[j - g] && !dil[j - g] && !vis[j - g]) { vis[j - g] = 1; q.push(j - g); }
-        if (jy < g - 1 && !seen[j + g] && !dil[j + g] && !vis[j + g]) { vis[j + g] = 1; q.push(j + g); }
-      }
-      if (n >= Math.max(3, Math.round(0.01 * g * g))) list.push({ x: sx / n / (g - 1), y: sy / n / (g - 1), area: n });
-    }
-    return { list: list };
-  }
-
-  /* ── ① ルール用 ヘルパー ─────────────────────────────────────────── */
-  function hs(F, minC) { return F.segs.filter(function (s) { return s.hh && s.lx >= minC * F.M; }); }
-  function vs(F, minC) { return F.segs.filter(function (s) { return s.vv && s.ly >= minC * F.M; }); }
-  function vbars(F, minC) { return vs(F, minC).sort(function (a, b) { return a.mx - b.mx; }); }
-
-  /* 縦 棒に ついた 短い 横 棒 (틱) */
-  function ticksOn(F, bar) {
-    var top = bar.oy, bot = bar.hy, span = bot - top || 1;
-    return hs(F, 0.055).filter(function (s) {
-      var t = (s.my - top) / span;
-      if (t < 0.10 || t > 0.90) return false;
-      if (s.lx > 0.62 * F.M) return false;
-      return segSegDist(s, bar) <= 0.12;
+    var payload = JSON.stringify({
+      options: 'enable_pre_space',
+      requests: [{
+        writing_guide: { writing_area_width: built.W, writing_area_height: built.H },
+        ink: built.ink,
+        language: 'ko'
+      }]
     });
-  }
-  function sideOf(s, bar) { return s.mx > bar.mx ? 'R' : 'L'; }
-  /* 棒の 先端 (横 棒から 離れた 方) の y が 横棒より 上 か 下 か */
-  function farUp(v, h) {
-    var d0 = ptSeg(v.x0, v.y0, h), d1 = ptSeg(v.x1, v.y1, h);
-    var fy = d0 <= d1 ? v.y1 : v.y0, ty = d0 <= d1 ? v.y0 : v.y1;
-    return fy < ty - 0.04 ? 1 : (fy > ty + 0.04 ? -1 : 0);
-  }
-  function topEnd(s) { return s.y0 <= s.y1 ? [s.x0, s.y0] : [s.x1, s.y1]; }
-  function botEnd(s) { return s.y0 <= s.y1 ? [s.x1, s.y1] : [s.x0, s.y0]; }
-
-  /* ── ① ルール本体 ────────────────────────────────────────────────── */
-  var RULE = {};
-
-  /* 縦 母音 (ㅏ ㅓ ㅑ ㅕ ㅐ ㅔ ㅒ ㅖ) */
-  function ruleVV(F, side, nTicks, bars) {
-    if (F.loops.length) return 'loop';
-    var V = vbars(F, 0.42);
-    if (V.length !== bars) return 'strokes';
-    var left = V[0], right = V[bars - 1];
-    var ticks = ticksOn(F, left);
-    var allShortH = hs(F, 0.055).filter(function (s) { return s.lx <= 0.62 * F.M; });
-    if (nTicks === 0) {
-      if (allShortH.length !== 0) return 'strokes';
-    } else {
-      if (ticks.length !== nTicks || allShortH.length !== nTicks) return 'strokes';
-      for (var i = 0; i < ticks.length; i++) {
-        var s = ticks[i];
-        if (sideOf(s, left) !== side) return 'mirror';
-        if (bars === 2) {
-          if (side === 'R' && s.hx > right.mx + 0.08) return 'shape';
-          if (side === 'L' && s.ox > left.mx - 0.02) return 'shape';
-        }
-      }
-      if (nTicks === 2) {
-        var ys = ticks.map(function (s) { return s.my; }).sort(function (a, b) { return a - b; });
-        if (ys[1] - ys[0] < 0.14) return 'shape';
-      }
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = null;
+    var opts = {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    };
+    if (ctrl) {
+      opts.signal = ctrl.signal;
+      timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, TIMEOUT_MS);
     }
-    if (hs(F, 0.62).length) return 'shape';
-    if (F.diag.length) return 'shape';
-    return '';
-  }
-  RULE['ㅏ'] = function (F) { return ruleVV(F, 'R', 1, 1); };
-  RULE['ㅓ'] = function (F) { return ruleVV(F, 'L', 1, 1); };
-  RULE['ㅑ'] = function (F) { return ruleVV(F, 'R', 2, 1); };
-  RULE['ㅕ'] = function (F) { return ruleVV(F, 'L', 2, 1); };
-  RULE['ㅐ'] = function (F) { return ruleVV(F, 'R', 1, 2); };
-  RULE['ㅔ'] = function (F) { return ruleVV(F, 'L', 1, 2); };
-  RULE['ㅖ'] = function (F) { return ruleVV(F, 'L', 2, 2); };
-  RULE['ㅒ'] = function (F) { return ruleVV(F, 'R', 2, 2); };
-
-  /* 横 母音 (ㅗ ㅜ ㅛ ㅠ) */
-  function ruleHV(F, nTicks, dir) {
-    if (F.loops.length) return 'loop';
-    var H = hs(F, 0.5);
-    if (H.length !== 1) return 'strokes';
-    var h = H[0];
-    var V = vs(F, 0.07);
-    if (V.length !== nTicks) return 'strokes';
-    if (F.diag.length) return 'shape';
-    for (var i = 0; i < V.length; i++) {
-      var v = V[i];
-      if (Math.abs(v.mx - h.mx) > 0.24 && nTicks === 1) return 'shape';
-      if (segSegDist(v, h) > 0.12) return 'shape';
-      var up = farUp(v, h);
-      if (dir === 'up' && up !== 1) return 'mirror';
-      if (dir === 'down' && up !== -1) return 'mirror';
-    }
-    if (nTicks === 2) {
-      var xs = V.map(function (v) { return v.mx; }).sort(function (a, b) { return a - b; });
-      if (xs[1] - xs[0] < 0.2) return 'shape';
-      if (xs[0] < h.ox + 0.08 || xs[1] > h.hx - 0.08) return 'shape';
-    }
-    if (nTicks === 0 && h.lx < 0.8 * F.M) return 'shape';
-    return '';
-  }
-  RULE['ㅗ'] = function (F) { return ruleHV(F, 1, 'up'); };
-  RULE['ㅜ'] = function (F) { return ruleHV(F, 1, 'down'); };
-  RULE['ㅛ'] = function (F) { return ruleHV(F, 2, 'up'); };
-  RULE['ㅠ'] = function (F) { return ruleHV(F, 2, 'down'); };
-  RULE['ㅡ'] = function (F) { if (F.loops.length) return 'loop'; if (hs(F, 0.8).length !== 1) return 'strokes'; if (vs(F, 0.07).length) return 'shape'; if (F.diag.length) return 'shape'; return ''; };
-  RULE['ㅣ'] = function (F) { if (F.loops.length) return 'loop'; if (vs(F, 0.8).length !== 1) return 'strokes'; if (hs(F, 0.07).length) return 'shape'; if (F.diag.length) return 'shape'; return ''; };
-
-  /* 子音 */
-  RULE['ㄱ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var T = hs(F, 0.4).filter(function (s) { return s.my <= 0.35; });
-    var B = hs(F, 0.4).filter(function (s) { return s.my >= 0.65; });
-    var L = vs(F, 0.4).filter(function (s) { return s.mx <= 0.42; });
-    var R = vs(F, 0.4).filter(function (s) { return s.mx >= 0.58; });
-    if (hs(F, 0.4).length !== 1 || vs(F, 0.4).length !== 1) return 'shape';
-    if (T.length !== 1 || B.length || L.length || R.length !== 1) return 'strokes';
-    if (F.diag.length) return 'shape';
-    var h = T[0], v = R[0];
-    if (Math.abs(h.hx - v.mx) > 0.17) return 'shape';
-    if (Math.abs(h.my - v.oy) > 0.17) return 'shape';
-    return '';
-  };
-  RULE['ㄴ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var T = hs(F, 0.4).filter(function (s) { return s.my <= 0.35; });
-    var B = hs(F, 0.4).filter(function (s) { return s.my >= 0.65; });
-    var L = vs(F, 0.4).filter(function (s) { return s.mx <= 0.42; });
-    var R = vs(F, 0.4).filter(function (s) { return s.mx >= 0.58; });
-    if (hs(F, 0.4).length !== 1 || vs(F, 0.4).length !== 1) return 'shape';
-    if (B.length !== 1 || T.length || R.length || L.length !== 1) return 'strokes';
-    if (F.diag.length) return 'shape';
-    var h = B[0], v = L[0];
-    if (Math.abs(h.ox - v.mx) > 0.17) return 'shape';
-    if (Math.abs(h.my - v.hy) > 0.17) return 'shape';
-    return '';
-  };
-  RULE['ㄷ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var H = hs(F, 0.4), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.35; });
-    var B = H.filter(function (s) { return s.my >= 0.65; });
-    var L = V.filter(function (s) { return s.mx <= 0.42; });
-    var R = V.filter(function (s) { return s.mx >= 0.58; });
-    if (H.length !== 2 || V.length !== 1) return 'shape';
-    if (T.length !== 1 || B.length !== 1 || L.length !== 1 || R.length) return 'strokes';
-    if (F.diag.length) return 'shape';
-    var t = T[0], b = B[0], v = L[0];
-    if (Math.abs(t.ox - v.mx) > 0.17 || Math.abs(t.my - v.oy) > 0.17) return 'shape';
-    if (Math.abs(b.ox - v.mx) > 0.17 || Math.abs(b.my - v.hy) > 0.17) return 'shape';
-    return '';
-  };
-  RULE['ㅁ'] = function (F) {
-    /* 一筆 の 四角 (輪) も 許す */
-    if (F.rings.length === 1 && F.rings[0].areaRatio >= 0.84 && !hs(F, 0.4).length && !vs(F, 0.4).length) return '';
-    var H = hs(F, 0.4), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.35; });
-    var B = H.filter(function (s) { return s.my >= 0.65; });
-    var L = V.filter(function (s) { return s.mx <= 0.42; });
-    var R = V.filter(function (s) { return s.mx >= 0.58; });
-    if (H.length !== 2 || V.length !== 2) return 'shape';
-    if (T.length !== 1 || B.length !== 1 || L.length !== 1 || R.length !== 1) return 'strokes';
-    if (F.diag.length) return 'shape';
-    var t = T[0], b = B[0], l = L[0], r = R[0];
-    if (Math.abs(t.ox - l.mx) > 0.2 || Math.abs(t.hx - r.mx) > 0.2) return 'shape';
-    if (Math.abs(b.ox - l.mx) > 0.2 || Math.abs(b.hx - r.mx) > 0.2) return 'shape';
-    if (Math.abs(t.my - l.oy) > 0.2 || Math.abs(t.my - r.oy) > 0.2) return 'shape';
-    if (Math.abs(b.my - l.hy) > 0.2 || Math.abs(b.my - r.hy) > 0.2) return 'shape';
-    return '';
-  };
-  RULE['ㅂ'] = function (F) {
-    var H = hs(F, 0.3), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.32; });
-    var M = H.filter(function (s) { return s.my > 0.32 && s.my < 0.7; });
-    var B = H.filter(function (s) { return s.my >= 0.7; });
-    var L = V.filter(function (s) { return s.mx <= 0.42; });
-    var R = V.filter(function (s) { return s.mx >= 0.58; });
-    if (V.length !== 2 || L.length !== 1 || R.length !== 1) return 'strokes';
-    if (M.length !== 1 || B.length !== 1 || T.length) return 'strokes';
-    if (H.length !== 2) return 'shape';
-    if (F.diag.length) return 'shape';
-    var m = M[0];
-    if (Math.abs(m.ox - L[0].mx) > 0.17 || Math.abs(m.hx - R[0].mx) > 0.17) return 'shape';
-    return '';
-  };
-  function ruleSiot(F) {
-    if (F.loops.length) return 'loop';
-    if (F.diag.length !== 2) return 'strokes';
-    if (hs(F, 0.4).length || vs(F, 0.52).length) return 'shape';
-    var a = F.diag[0], b = F.diag[1];
-    var ta = topEnd(a), tb = topEnd(b);
-    if (dist(ta[0], ta[1], tb[0], tb[1]) > 0.3) return 'shape';
-    var ty = (ta[1] + tb[1]) / 2, tx = (ta[0] + tb[0]) / 2;
-    if (ty > 0.5) return 'shape';
-    var ba = botEnd(a), bb = botEnd(b);
-    if (ba[1] < 0.6 || bb[1] < 0.6) return 'shape';
-    var spread = (ba[0] - bb[0]);
-    if (Math.abs(spread) < 0.2) return 'shape';
-    return '';
-  }
-  RULE['ㅅ'] = ruleSiot;
-  RULE['ㅆ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    if (F.diag.length !== 4) return 'strokes';
-    if (hs(F, 0.4).length || vs(F, 0.4).length) return 'shape';
-    var D = F.diag.slice().sort(function (a, b) { return topEnd(a)[0] - topEnd(b)[0]; });
-    /* 左の ∧ (D[0], D[1]), 右の ∧ (D[2], D[3]) */
-    for (var k = 0; k < 2; k++) {
-      var a = D[k * 2], b = D[k * 2 + 1];
-      var ta = topEnd(a), tb = topEnd(b);
-      if (dist(ta[0], ta[1], tb[0], tb[1]) > 0.2) return 'shape';
-      if (Math.abs(botEnd(a)[0] - botEnd(b)[0]) < 0.12) return 'shape';
-    }
-    return '';
-  };
-  function ruleJieut(F) {
-    if (F.loops.length) return 'loop';
-    var T = hs(F, 0.42).filter(function (s) { return s.my <= 0.42; });
-    if (T.length !== 1) return 'strokes';
-    if (F.diag.length !== 2) return 'strokes';
-    if (vs(F, 0.62).length) return 'shape';
-    var t = T[0], a = F.diag[0], b = F.diag[1];
-    var ta = topEnd(a), tb = topEnd(b);
-    if (dist(ta[0], ta[1], tb[0], tb[1]) > 0.3) return 'shape';
-    var ty = (ta[1] + tb[1]) / 2, tx = (ta[0] + tb[0]) / 2;
-    if (ty < t.my - 0.03 || ty > 0.6) return 'shape';
-    if (tx < t.ox - 0.05 || tx > t.hx + 0.05) return 'shape';
-    var ba = botEnd(a), bb = botEnd(b);
-    if (ba[1] < 0.65 || bb[1] < 0.65) return 'shape';
-    if (Math.abs(ba[0] - bb[0]) < 0.2) return 'shape';
-    return '';
-  }
-  RULE['ㅈ'] = ruleJieut;
-  RULE['ㅉ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    if (hs(F, 0.3).length !== 2 || F.diag.length !== 4) return 'strokes';
-    if (vs(F, 0.62).length) return 'shape';
-    var T = hs(F, 0.2).filter(function (s) { return s.my <= 0.4; });
-    if (T.length !== 2) return 'strokes';
-    var D = F.diag.slice().sort(function (a, b) { return topEnd(a)[0] - topEnd(b)[0]; });
-    for (var k = 0; k < 2; k++) {
-      var a = D[k * 2], b = D[k * 2 + 1];
-      var ta = topEnd(a), tb = topEnd(b);
-      if (dist(ta[0], ta[1], tb[0], tb[1]) > 0.2) return 'shape';
-      if (Math.abs(botEnd(a)[0] - botEnd(b)[0]) < 0.15) return 'shape';
-    }
-    return '';
-  };
-  RULE['ㅊ'] = function (F) {
-    var r = ruleJieut(F);
-    if (r) return r;
-    var t = hs(F, 0.42).filter(function (s) { return s.my <= 0.42; })[0];
-    if (!markAbove(F, t.my, 0.45)) return 'strokes';
-    return '';
-  };
-  RULE['ㅋ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var H = hs(F, 0.4), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.38; });
-    var M = H.filter(function (s) { return s.my > 0.3 && s.my < 0.7; });
-    var R = V.filter(function (s) { return s.mx >= 0.58; });
-    if (H.length !== 2 || V.length !== 1) return 'shape';
-    if (T.length !== 1 || M.length !== 1 || R.length !== 1) return 'strokes';
-    if (F.diag.length) return 'shape';
-    var m = M[0], v = R[0];
-    if (Math.abs(m.hx - v.mx) > 0.17) return 'shape';
-    if (m.lx < 0.4 * F.M) return 'shape';
-    return '';
-  };
-  RULE['ㅌ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var H = hs(F, 0.4), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.35; });
-    var M = H.filter(function (s) { return s.my > 0.3 && s.my < 0.7; });
-    var B = H.filter(function (s) { return s.my >= 0.65; });
-    var L = V.filter(function (s) { return s.mx <= 0.42; });
-    if (H.length !== 3 || V.length !== 1) return 'shape';
-    if (T.length !== 1 || M.length !== 1 || B.length !== 1 || L.length !== 1) return 'strokes';
-    if (F.diag.length) return 'shape';
-    if (Math.abs(M[0].ox - L[0].mx) > 0.17) return 'shape';
-    return '';
-  };
-  RULE['ㅎ'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var H = hs(F, 0.42).filter(function (s) { return s.my <= 0.6; });
-    if (H.length !== 1) return 'strokes';
-    if (vs(F, 0.3).length) return 'shape';
-    var hm = H[0];
-    if (!markAbove(F, hm.my, 0.45)) return 'strokes';
-    var loop = F.loops[0];
-    if (loop.y <= hm.my + 0.05) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['ㅇ'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    if (hs(F, 0.3).length || vs(F, 0.3).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    if (F.rings.length) {
-      var ring = F.rings[0];
-      if (ring.areaRatio > 0.9) return 'shape';        /* 四角っぽい → ㅁ */
-      if (ring.w / (ring.h || 1) > 1.75 || ring.w / (ring.h || 1) < 0.57) return 'aspect';
-    }
-    return '';
-  };
-  RULE['ㄲ'] = function (F) {
-    if (F.loops.length) return 'loop';
-    var H = hs(F, 0.25), V = vs(F, 0.4);
-    var T = H.filter(function (s) { return s.my <= 0.35; });
-    if (V.length !== 2 || T.length !== 2 || H.length !== 2) return 'strokes';
-    if (F.diag.length) return 'shape';
-    T.sort(function (a, b) { return a.mx - b.mx; });
-    V.sort(function (a, b) { return a.mx - b.mx; });
-    for (var i = 0; i < 2; i++) {
-      if (Math.abs(T[i].hx - V[i].mx) > 0.17) return 'shape';
-      if (Math.abs(T[i].my - V[i].oy) > 0.17) return 'shape';
-    }
-    return '';
-  };
-  RULE['ㅃ'] = function (F) {
-    if (vs(F, 0.4).length !== 4) return 'strokes';
-    var H = hs(F, 0.25);
-    var T = H.filter(function (s) { return s.my <= 0.3; });
-    var M = H.filter(function (s) { return s.my > 0.3 && s.my < 0.7; });
-    var B = H.filter(function (s) { return s.my >= 0.7; });
-    if (T.length || M.length !== 2 || B.length < 1) return 'strokes';
-    if (H.length !== M.length + B.length) return 'shape';
-    if (F.diag.length) return 'shape';
-    return '';
-  };
-  function markAbove(F, y, maxLen) {
-    for (var i = 0; i < F.segs.length; i++) {
-      var s = F.segs[i];
-      if (s.my < y - 0.02 && s.lenC <= maxLen * F.M) return true;
-    }
-    for (var j = 0; j < F.dots.length; j++) if (F.dots[j].y < y - 0.02) return true;
-    return false;
-  }
-
-  /* 音節 */
-  RULE['아'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var V = vs(F, 0.42);
-    if (V.length !== 1) return 'strokes';
-    var v = V[0];
-    if (v.mx < 0.5) return 'shape';
-    if (F.loops[0].x > v.mx - 0.05) return 'shape';
-    var tk = ticksOn(F, v);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v) !== 'R') return 'mirror';
-    if (hs(F, 0.62).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['어'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var V = vs(F, 0.42);
-    if (V.length !== 1) return 'strokes';
-    var v = V[0];
-    if (v.mx < 0.5) return 'shape';
-    if (F.loops[0].x > v.mx - 0.05) return 'shape';
-    var tk = ticksOn(F, v);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v) !== 'L') return 'mirror';
-    if (hs(F, 0.62).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['오'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var H = hs(F, 0.5);
-    if (H.length !== 1) return 'strokes';
-    var h = H[0];
-    if (h.my < 0.5) return 'shape';                 /* ㅡ は 下に ある */
-    if (F.loops[0].y > h.my - 0.1) return 'shape';  /* ㅇ は 上に ある */
-    var V = vs(F, 0.07);
-    if (V.length !== 1) return 'strokes';
-    var v = V[0];
-    if (Math.abs(v.mx - h.mx) > 0.24 || segSegDist(v, h) > 0.12) return 'shape';
-    if (farUp(v, h) !== 1) return 'mirror';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['으'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var H = hs(F, 0.5);
-    if (H.length !== 1) return 'strokes';
-    var h = H[0];
-    if (h.my < 0.5) return 'shape';
-    if (F.loops[0].y > h.my - 0.1) return 'shape';
-    if (vs(F, 0.07).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['에'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var V = vbars(F, 0.42);
-    if (V.length !== 2) return 'strokes';
-    var v1 = V[0], v2 = V[1];
-    if (v1.mx < 0.4) return 'shape';
-    var tk = ticksOn(F, v1);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v1) !== 'L') return 'mirror';
-    if (F.loops[0].x > v1.mx - 0.05) return 'shape';
-    if (hs(F, 0.55).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['를'] = function (F) {
-    if (F.loops.length) return 'shape';
-    if (F.diag.length) return 'shape';
-    if (vs(F, 0.5).length) return 'shape';
-    var H = hs(F, 0.5);
-    if (H.length < 6) return 'strokes';
-    /* 中段の ㅡ : いちばん 長い 横 棒、 高さ 0.35–0.68 */
-    var mid = null;
-    for (var i = 0; i < H.length; i++) {
-      var s = H[i];
-      if (s.my >= 0.35 && s.my <= 0.68 && s.lx >= 0.85 * F.M) {
-        if (!mid || s.lx > mid.lx) mid = s;
-      }
-    }
-    if (!mid) return 'strokes';
-    var above = F.segs.filter(function (s) { return s.my < mid.my - 0.04; });
-    var below = F.segs.filter(function (s) { return s.my > mid.my + 0.04; });
-    var aH = above.filter(function (s) { return s.hh && s.lx >= 0.4 * F.M; });
-    var aV = above.filter(function (s) { return s.vv && s.ly >= 0.06 * F.M; });
-    var bH = below.filter(function (s) { return s.hh && s.lx >= 0.4 * F.M; });
-    var bV = below.filter(function (s) { return s.vv && s.ly >= 0.06 * F.M; });
-    if (aH.length < 2 || aH.length > 4 || aV.length !== 2) return 'strokes';
-    if (bH.length < 2 || bH.length > 4 || bV.length !== 2) return 'strokes';
-    return '';
-  };
-  RULE['해'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    var loop = F.loops[0];
-    if (loop.x > 0.62) return 'shape';
-    var V = vbars(F, 0.42);
-    if (V.length !== 2) return 'strokes';
-    var v1 = V[0], v2 = V[1];
-    if (v1.mx < 0.4) return 'shape';
-    var tk = ticksOn(F, v1);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v1) !== 'R') return 'mirror';
-    if (tk[0].hx > v2.mx + 0.08) return 'shape';
-    var H = hs(F, 0.3).filter(function (s) { return s.my < loop.y && s.my <= 0.5; });
-    if (H.length !== 1) return 'strokes';
-    var hm = H[0];
-    if (!markAbove(F, hm.my, 0.45)) return 'strokes';
-    if (hs(F, 0.55).length) return 'shape';
-    if (F.loops.length > 1) return 'shape';
-    return '';
-  };
-  RULE['올'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    if (F.loops.length > 1) return 'shape';
-    var top = F.loops[0];
-    if (top.y > 0.45) return 'shape';
-    var H = hs(F, 0.5);
-    var below = H.filter(function (s) { return s.my > top.y + 0.03; });
-    if (below.length < 3) return 'strokes';
-    below.sort(function (a, b) { return a.my - b.my; });
-    var h = below[0];
-    if (h.my > top.y + 0.42) return 'shape';
-    var V = vs(F, 0.07).filter(function (s) {
-      return s.my < h.my && segSegDist(s, h) <= 0.12 && Math.abs(s.mx - h.mx) <= 0.24;
+    return fetch(API_URL, opts).then(function (res) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '?'));
+      return res.json();
+    }).then(function (data) {
+      var cands = parseResponse(data);
+      if (cands === null) throw new Error('bad response');
+      return evaluate(cands, target);
+    }).catch(function (err) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      return {
+        ok: false, reason: 'offline', source: 'google',
+        error: String((err && err.message) || err || 'network')
+      };
     });
-    if (V.length !== 1) return 'strokes';
-    var botH = below.slice(1);
-    if (botH.length < 2 || botH.length > 4) return 'strokes';
-    var botV = F.segs.filter(function (s) { return s.vv && s.ly >= 0.05 * F.M && s.ly <= 0.45 * F.M && s.my > h.my + 0.05; });
-    if (botV.length !== 2) return 'strokes';
-    if (F.diag.length) return 'shape';
-    return '';
-  };
-  RULE['응'] = function (F) {
-    if (F.loops.length < 2) return 'loop';
-    var top = F.loops.filter(function (l) { return l.y <= 0.42; });
-    var bot = F.loops.filter(function (l) { return l.y >= 0.58; });
-    if (!top.length || !bot.length) return 'shape';
-    var H = hs(F, 0.5);
-    if (H.length !== 1) return 'strokes';
-    var h = H[0];
-    if (h.my <= top[0].y || h.my >= bot[0].y) return 'shape';
-    if (h.my < 0.25 || h.my > 0.75) return 'shape';
-    if (vs(F, 0.06).length) return 'shape';
-    return '';
-  };
-  RULE['고'] = function (F) {
-    if (F.loops.length) return 'shape';
-    var H = hs(F, 0.3), V = vs(F, 0.08);
-    var T = H.filter(function (s) { return s.my <= 0.35; });
-    if (T.length !== 1) return 'strokes';
-    var t = T[0];
-    var gv = V.filter(function (s) {
-      return Math.abs(s.mx - t.hx) <= 0.18 && s.oy <= t.my + 0.2 && s.my > t.my && s.ly <= 0.8 * F.M;
-    });
-    if (gv.length !== 1) return 'strokes';
-    var hH = H.filter(function (s) { return s.my >= 0.5; });
-    if (hH.length !== 1) return 'strokes';
-    var h = hH[0];
-    var tv = V.filter(function (s) {
-      return s.my > gv[0].my && segSegDist(s, h) <= 0.12 && Math.abs(s.mx - h.mx) <= 0.25 && s.my < h.my;
-    });
-    if (tv.length !== 1) return 'strokes';
-    if (V.length !== 2 || H.length !== 2) return 'shape';
-    if (F.diag.length) return 'shape';
-    return '';
-  };
-  RULE['서'] = function (F) {
-    if (F.loops.length) return 'shape';
-    if (F.diag.length !== 2) return 'strokes';
-    var a = F.diag[0], b = F.diag[1];
-    var ta = topEnd(a), tb = topEnd(b);
-    if (dist(ta[0], ta[1], tb[0], tb[1]) > 0.22) return 'shape';
-    var tx = (ta[0] + tb[0]) / 2, ty = (ta[1] + tb[1]) / 2;
-    if (ty > 0.5 || tx > 0.58) return 'shape';
-    var ba = botEnd(a), bb = botEnd(b);
-    if (ba[1] < 0.55 || bb[1] < 0.55) return 'shape';
-    if (!((ba[0] < tx - 0.08 && bb[0] > tx + 0.08) || (bb[0] < tx - 0.08 && ba[0] > tx + 0.08))) return 'shape';
-    var V = vs(F, 0.42);
-    if (V.length !== 1) return 'strokes';
-    var v = V[0];
-    if (v.mx < 0.55) return 'shape';
-    var tk = ticksOn(F, v);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v) !== 'L') return 'mirror';
-    if (hs(F, 0.55).length) return 'shape';
-    return '';
-  };
-  RULE['할'] = function (F) {
-    if (!F.loops.length) return 'loop';
-    if (F.loops.length > 1) return 'shape';
-    var loop = F.loops[0];
-    if (loop.y > 0.68 || loop.x > 0.64) return 'shape';
-    var V = vs(F, 0.25);
-    var tv = V.filter(function (s) { return s.my < 0.66 && s.mx >= 0.5; });
-    if (tv.length !== 1) return 'strokes';
-    var v = tv[0];
-    var H = hs(F, 0.22).filter(function (s) { return s.my < loop.y && s.my <= 0.5 && s.hx <= v.mx - 0.04; });
-    if (H.length !== 1) return 'strokes';
-    var hm = H[0];
-    if (!markAbove(F, hm.my, 0.42)) return 'strokes';
-    var tk = ticksOn(F, v);
-    if (tk.length !== 1) return 'strokes';
-    if (sideOf(tk[0], v) !== 'R') return 'mirror';
-    var botH = F.segs.filter(function (s) { return s.hh && s.lx >= 0.35 * F.M && s.my > 0.58; });
-    if (botH.length < 2 || botH.length > 4) return 'strokes';
-    var botV = F.segs.filter(function (s) { return s.vv && s.ly >= 0.05 * F.M && s.ly <= 0.4 * F.M && s.my > 0.58; });
-    if (botV.length !== 2) return 'strokes';
-    if (F.diag.length) return 'shape';
-    return '';
-  };
-
-  /* ── ② テンプレート (フォント → 正規化 → 距離変換) ───────────────── */
-  var tplCache = {};
-  var tplCanvas = null;
-
-  function glyphTemplate(ch) {
-    if (Object.prototype.hasOwnProperty.call(tplCache, ch)) return tplCache[ch];
-    var T = null;
-    try {
-      if (!tplCanvas) tplCanvas = document.createElement('canvas');
-      var S = 240;
-      tplCanvas.width = S; tplCanvas.height = S;
-      var cx = tplCanvas.getContext('2d', { willReadFrequently: true });
-      cx.clearRect(0, 0, S, S);
-      cx.fillStyle = '#000';
-      cx.textAlign = 'center';
-      cx.textBaseline = 'middle';
-      cx.font = '190px "Noto Sans KR","Noto Sans CJK KR","Noto Sans JP","Noto Sans CJK JP","Apple SD Gothic Neo","Hiragino Sans","Malgun Gothic","NanumGothic",sans-serif';
-      cx.fillText(ch, S / 2, S / 2 + 2);
-      var data = cx.getImageData(0, 0, S, S).data;
-      var bx0 = S, by0 = S, bx1 = -1, by1 = -1, x, y;
-      for (y = 0; y < S; y++) {
-        for (x = 0; x < S; x++) {
-          if (data[(y * S + x) * 4 + 3] > 90) {
-            if (x < bx0) bx0 = x;
-            if (x > bx1) bx1 = x;
-            if (y < by0) by0 = y;
-            if (y > by1) by1 = y;
-          }
-        }
-      }
-      if (bx1 > bx0 && by1 > by0) {
-        var bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
-        /* 高解像度で 細線化 → 48 グリッドへ (なめらかな 芯線) */
-        var hw = bw + 2, hh = bh + 2;
-        var hi = new Uint8Array(hw * hh);
-        for (y = by0; y <= by1; y++) {
-          for (x = bx0; x <= bx1; x++) {
-            if (data[(y * S + x) * 4 + 3] > 90) hi[(y - by0 + 1) * hw + (x - bx0 + 1)] = 1;
-          }
-        }
-        var sk = thin(hi, hw, hh);
-        var sx0 = hw, sy0 = hh, sx1 = -1, sy1 = -1, cnt = 0;
-        for (y = 0; y < hh; y++) {
-          for (x = 0; x < hw; x++) {
-            if (!sk[y * hw + x]) continue;
-            cnt++;
-            if (x < sx0) sx0 = x;
-            if (x > sx1) sx1 = x;
-            if (y < sy0) sy0 = y;
-            if (y > sy1) sy1 = y;
-          }
-        }
-        if (cnt >= 30 && sx1 > sx0 && sy1 > sy0) {
-          var ink = new Uint8Array(G * G), n = 0;
-          for (y = 0; y < hh; y++) {
-            for (x = 0; x < hw; x++) {
-              if (!sk[y * hw + x]) continue;
-              var gi = 1 + Math.round((x - sx0) / (sx1 - sx0) * (G - 3));
-              var gj = 1 + Math.round((y - sy0) / (sy1 - sy0) * (G - 3));
-              if (gi < 1) gi = 1; else if (gi > G - 2) gi = G - 2;
-              if (gj < 1) gj = 1; else if (gj > G - 2) gj = G - 2;
-              if (!ink[gj * G + gi]) { ink[gj * G + gi] = 1; n++; }
-            }
-          }
-          if (n >= 12) T = { ink: ink, count: n, aspect: bw / bh, dt: dtOf(ink, G) };
-        }
-      }
-    } catch (e) { T = null; }
-    tplCache[ch] = T;
-    return T;
-  }
-
-  function chamfer(F, T) {
-    var i, n = 0, a = 0, e;
-    for (i = 0; i < G * G; i++) {
-      if (F.ink[i]) {
-        e = T.dt[i] - BAND;
-        if (e < 0) e = 0;
-        a += e > CAP ? CAP : e; n++;
-      }
-    }
-    var d1 = n ? a / n : CAP;
-    var m = 0, b = 0;
-    for (i = 0; i < G * G; i++) {
-      if (T.ink[i]) {
-        e = F.dt[i] - RD - BAND;
-        if (e < 0) e = 0;
-        b += e > CAP ? CAP : e; m++;
-      }
-    }
-    var d2 = m ? b / m : CAP;
-    chamfer.last = [d1, d2];
-    return (d1 + d2) / 2;
-  }
-
-  /* 手書きの 傾き (回転) を 少し 許容: 回した 見え方 でも 照合する */
-  function buildViews(strokes, F) {
-    var views = [{ ink: F.ink, dt: F.dt }];
-    var cx = (F.x0 + F.x1) / 2, cy = (F.y0 + F.y1) / 2;
-    var angs = [-6, 6, -3, 3];
-    for (var a = 0; a < angs.length; a++) {
-      var rad = angs[a] * Math.PI / 180, ca = Math.cos(rad), sa = Math.sin(rad);
-      var rs = [], x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (var i = 0; i < strokes.length; i++) {
-        var st = strokes[i], o = [];
-        for (var j = 0; j < st.length; j++) {
-          var dx = st[j][0] - cx, dy = st[j][1] - cy;
-          var px = cx + dx * ca - dy * sa, py = cy + dx * sa + dy * ca;
-          o.push([px, py]);
-          if (px < x0) x0 = px; if (px > x1) x1 = px;
-          if (py < y0) y0 = py; if (py > y1) y1 = py;
-        }
-        rs.push(o);
-      }
-      if (x1 - x0 < 0.05 * F.M || y1 - y0 < 0.05 * F.M) continue;
-      var ink = raster(rs, x0, y0, x1 - x0, y1 - y0, G);
-      views.push({ ink: ink, dt: dtOf(ink, G) });
-    }
-    return views;
-  }
-  function chamferView(V, T) {
-    var i, n = 0, a = 0, e;
-    for (i = 0; i < G * G; i++) {
-      if (V.ink[i]) {
-        e = T.dt[i] - BAND;
-        if (e < 0) e = 0;
-        a += e > CAP ? CAP : e; n++;
-      }
-    }
-    var d1 = n ? a / n : CAP;
-    var m = 0, b = 0;
-    for (i = 0; i < G * G; i++) {
-      if (T.ink[i]) {
-        e = V.dt[i] - RD - BAND;
-        if (e < 0) e = 0;
-        b += e > CAP ? CAP : e; m++;
-      }
-    }
-    var d2 = m ? b / m : CAP;
-    return (d1 + d2) / 2;
-  }
-
-  /* ── 判定 ───────────────────────────────────────────────────────── */
-  function judge(strokesIn, target) {
-    var strokes = clean(strokesIn);
-    if (!strokes.length) return { ok: false, reason: 'empty' };
-    var F = analyze(strokes);
-    if (!F) return { ok: false, reason: 'empty' };
-    if (F.degenerate) return { ok: false, reason: 'too-simple' };
-    if (F.nStrokes > 14) return { ok: false, reason: 'unlike' };
-    if (F.inkLen < 0.35 * F.M) return { ok: false, reason: 'too-simple' };
-
-    var rule = RULE[target];
-    if (rule) {
-      var r = rule(F);
-      if (r) return { ok: false, reason: r, stage: 'rule' };
-    }
-    var T = glyphTemplate(target);
-    if (!T) return { ok: true, reason: 'rule-only', stage: 'rule' };
-    if (T.aspect) {
-      var ar = F.aspect / T.aspect;
-      if (ar < 0.38 || ar > 2.7) return { ok: false, reason: 'aspect', stage: 'shape', detail: { ar: Math.round(ar * 100) / 100 } };
-    }
-    var views = buildViews(strokes, F);
-    var d = 1e9, vi;
-    for (vi = 0; vi < views.length; vi++) { var dv = chamferView(views[vi], T); if (dv < d) d = dv; }
-    var conf = CONF[target] || [];
-    var bestC = null, bestD = 1e9;
-    for (var i = 0; i < conf.length; i++) {
-      if (conf[i] === target) continue;
-      var Ct = glyphTemplate(conf[i]);
-      if (!Ct) continue;
-      var dc = 1e9;
-      for (vi = 0; vi < views.length; vi++) { var dc2 = chamferView(views[vi], Ct); if (dc2 < dc) dc = dc2; }
-      if (dc < bestD) { bestD = dc; bestC = conf[i]; }
-    }
-    var detail = { d: Math.round(d * 1000) / 1000, best: bestC, bestD: Math.round(bestD * 1000) / 1000 };
-    if (d > MAX_D) return { ok: false, reason: 'unlike', stage: 'template', detail: detail };
-    /* 正解は 紛らわしい 候補より はっきり 良い こと (絶対差 または 相対比) */
-    if (bestC && (d + MARGIN > bestD) && d > bestD * REL_MARGIN) {
-      return { ok: false, reason: 'confusable', stage: 'template', detail: detail, conf: bestC };
-    }
-    return { ok: true, reason: 'ok', stage: 'template', detail: detail };
   }
 
   function forQuiz(id) { return Object.prototype.hasOwnProperty.call(QUIZ_HW, id) ? QUIZ_HW[id] : null; }
@@ -2168,18 +1261,17 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 
   global.HMHandwriting = {
     version: VERSION,
+    API_URL: API_URL,
+    TOP_N: TOP_N,
     QUIZ_HW: QUIZ_HW,
     CONF: CONF,
     forQuiz: forQuiz,
     targets: targets,
-    judge: judge,
-    _analyze: analyze,
-    _chamfer: chamfer,
-    _dbgViews: function (strokes, target) {
-      var st = clean(strokes); var F = analyze(st); var views = buildViews(st, F); var T = glyphTemplate(target);
-      return views.map(function (v) { return Math.round(chamferView(v, T) * 1000) / 1000; });
-    },
-    _template: glyphTemplate
+    recognizeAsync: recognizeAsync,
+    _normalize: normKo,
+    _evaluate: evaluate,
+    _buildInk: buildInk,
+    _parse: parseResponse
   };
 })(typeof window !== 'undefined' ? window : this);
 </script>
@@ -2886,7 +1978,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   }
 
   /* ───────── QUIZ ───────── */
-  var quiz = { list: [], idx: 0, score: 0, answered: false, mode: null, key: null, host: null, inLesson: false, mstate: null, hwChoice: false, hwFail: 0, hwStrokes: [], hwDraw: null };
+  var quiz = { list: [], idx: 0, score: 0, answered: false, mode: null, key: null, host: null, inLesson: false, mstate: null, hwChoice: false, hwFail: 0, hwStrokes: [], hwDraw: null, hwBusy: false, hwT0: null, hwReq: 0 };
 
   function shuffle(a) {
     for (var i = a.length - 1; i > 0; i--) {
@@ -2897,7 +1989,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   }
   function cloneQ(q) { return JSON.parse(JSON.stringify(q)); }
 
-  /* ───────── 手書き (v7.1) ───────── */
+  /* ───────── 手書き (v7.2: Google Input Tools 非同期 判定) ───────── */
   function hwInfo(q) {
     if (!q || !window.HMHandwriting) return null;
     return HMHandwriting.forQuiz(q.id);
@@ -2907,17 +1999,27 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     if (!hw || !hw.c) return [];
     return hw.c.map(function (t, i) { return { id: 'h' + i, text: t, lang: 'ko' }; });
   }
-  function hwHint(reason) {
-    switch (reason) {
-      case 'mirror': return '左右・上下の 向きを たしかめて みよう。';
-      case 'loop': return 'まるく とじる ように 書いて みよう。';
-      case 'strokes': return '画数（かくすう）と 書きじゅんを たしかめて みよう。';
-      case 'shape': return 'それぞれの 画の 長さや つく 場所を たしかめて みよう。';
-      case 'aspect': return 'たて・よこの 長さの バランスを たしかめて みよう。';
-      case 'confusable': return 'にた 文字（ㅏとㅓ など）と まちがえて いないか たしかめて みよう。';
-      case 'too-simple': return 'もう 少し 大きく、ていねいに 書いて みよう。';
-      default: return 'かたちを たしかめて、もう 一度 書いて みよう。';
-    }
+  function hwMs() {
+    try { if (window.performance && typeof performance.now === 'function') return performance.now(); } catch (e) {}
+    return Date.now();
+  }
+  function hwLoading(on) {
+    var btn = document.querySelector('[data-act="hw-judge"]');
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('is-busy', !!on);
+    btn.textContent = on ? 'はんてい中...' : 'はんてい (判定)';
+  }
+  function hwSetSwitchAttn(on) {
+    var blk = document.getElementById('hwBlock');
+    if (!blk) return;
+    var swb = blk.querySelector('.hw-switch');
+    if (swb) swb.classList.toggle('hw-attn', !!on);
+    var bnb = blk.querySelector('.hw-banner-btn');
+    if (bnb) bnb.classList.toggle('hw-attn', !!on);
+  }
+  function hwOfflineHTML() {
+    return '<b>オフライン（または 通信エラー）の ため 判定できません。</b><span>「4択で 答える」を 使ってね</span>';
   }
 
   function hwWriteHTML() {
@@ -3006,23 +2108,31 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
       y = Math.max(0, Math.min(1, y));
       return [x, y];
     };
+    /* point = [x, y, t] — t は 最初の pointerdown から の 相対 ms (Google API の ink 用) */
     cv.addEventListener('pointerdown', function (ev) {
-      if (quiz.answered) return;
+      if (quiz.answered || quiz.hwBusy) return;
       ev.preventDefault();
       try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      var now = hwMs();
+      if (quiz.hwT0 == null) quiz.hwT0 = now;
       var p = posOf(ev);
+      p.push(Math.max(0, Math.round(now - quiz.hwT0)));
       quiz.hwDraw = [p];
       quiz.hwStrokes.push(quiz.hwDraw);
       var fb = document.getElementById('hwFb');
       if (fb) fb.hidden = true;
+      hwSetSwitchAttn(false);
       redrawHW();
     });
     cv.addEventListener('pointermove', function (ev) {
-      if (!quiz.hwDraw) return;
+      if (!quiz.hwDraw || quiz.hwBusy) return;
       ev.preventDefault();
       var p = posOf(ev);
       var last = quiz.hwDraw[quiz.hwDraw.length - 1];
       if (last && Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) < 0.005) return;
+      var now = hwMs();
+      if (quiz.hwT0 == null) quiz.hwT0 = now;
+      p.push(Math.max(0, Math.round(now - quiz.hwT0)));
       quiz.hwDraw.push(p);
       redrawHW();
     });
@@ -3037,10 +2147,10 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   }
 
   function judgeHW() {
-    if (quiz.answered) return;
+    if (quiz.answered || quiz.hwBusy) return;
     var q = quiz.list[quiz.idx];
     var hw = hwInfo(q);
-    if (!hw || !window.HMHandwriting) return;
+    if (!hw || !window.HMHandwriting || typeof HMHandwriting.recognizeAsync !== 'function') return;
     var fb = document.getElementById('hwFb');
     if (!quiz.hwStrokes || !quiz.hwStrokes.length) {
       if (fb) {
@@ -3050,34 +2160,84 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
       }
       return;
     }
-    var res = HMHandwriting.judge(quiz.hwStrokes, hw.t);
-    try { window.__hwLast = { target: hw.t, res: res, strokes: quiz.hwStrokes }; } catch (e) {}
-    if (res.ok) {
-      quiz.answered = true;
-      quiz.score += 1;
-      quiz.hwFail = 0;
-      var block = document.getElementById('hwBlock');
-      if (block) {
-        block.classList.add('is-correct');
-        var swb = block.querySelector('.hw-switch');
-        if (swb) swb.hidden = true;
-        var bn0 = document.getElementById('hwBanner');
-        if (bn0) bn0.hidden = true;
+    var cv = document.getElementById('hwCanvas');
+    var rect = cv ? cv.getBoundingClientRect() : null;
+    var w = rect && rect.width ? Math.round(rect.width) : 300;
+    var h = rect && rect.height ? Math.round(rect.height) : 300;
+    var req = ++quiz.hwReq;
+    var strokes = quiz.hwStrokes;
+    quiz.hwBusy = true;
+    hwSetSwitchAttn(false);
+    hwLoading(true);
+    if (fb) fb.hidden = true;
+    Promise.resolve(HMHandwriting.recognizeAsync(strokes, w, h, hw.t)).then(function (res) {
+      if (req !== quiz.hwReq || !document.getElementById('hwBlock')) return; /* 問題が かわった / 4択へ 切かえ / 画面が かわった */
+      quiz.hwBusy = false;
+      hwLoading(false);
+      if (quiz.answered) return;
+      try { window.__hwLast = { target: hw.t, res: res, strokes: strokes, qid: q.id }; } catch (e) {}
+      var fb2 = document.getElementById('hwFb');
+      if (res && res.ok) {
+        quiz.answered = true;
+        quiz.score += 1;
+        quiz.hwFail = 0;
+        var block = document.getElementById('hwBlock');
+        if (block) {
+          block.classList.add('is-correct');
+          var swb = block.querySelector('.hw-switch');
+          if (swb) swb.hidden = true;
+          var bn0 = document.getElementById('hwBanner');
+          if (bn0) bn0.hidden = true;
+        }
+        hwSetSwitchAttn(false);
+        if (fb2) fb2.hidden = true;
+        showFb(true, '正解！ 「' + esc(hw.t) + '」', q.explain ? esc(q.explain) : '');
+        return;
       }
-      if (fb) fb.hidden = true;
-      showFb(true, '正解！ 「' + esc(hw.t) + '」', q.explain ? esc(q.explain) : '');
-      return;
-    }
-    quiz.hwFail += 1;
-    if (fb) {
-      fb.hidden = false;
-      fb.className = 'fb hw-fb no';
-      fb.innerHTML = '<b>おしい！</b><span>' + esc(hwHint(res.reason)) + '</span>';
-    }
-    if (quiz.hwFail >= 2) {
-      var bn = document.getElementById('hwBanner');
-      if (bn) bn.hidden = false;
-    }
+      if (res && res.reason === 'empty') {
+        if (fb2) {
+          fb2.hidden = false;
+          fb2.className = 'fb hw-fb hw-fb-soft';
+          fb2.innerHTML = '<b>なにか 書いてから はんてい してね</b>';
+        }
+        return;
+      }
+      if (!res || res.reason === 'offline') {
+        if (fb2) {
+          fb2.hidden = false;
+          fb2.className = 'fb hw-fb hw-fb-off';
+          fb2.innerHTML = hwOfflineHTML();
+        }
+        hwSetSwitchAttn(true);
+        return;
+      }
+      /* 誤答: 読まれた 文字 が あれば 見せる */
+      quiz.hwFail += 1;
+      if (fb2) {
+        fb2.hidden = false;
+        fb2.className = 'fb hw-fb no';
+        if (res && res.recognized) {
+          fb2.innerHTML = '<b>『' + esc(res.recognized) + '』と 読まれました。</b><span>もう いちど 書いてみよう！</span>';
+        } else {
+          fb2.innerHTML = '<b>おしい！</b><span>うまく 読めませんでした。もう いちど 書いてみよう！</span>';
+        }
+      }
+      if (quiz.hwFail >= 2) {
+        var bn = document.getElementById('hwBanner');
+        if (bn) bn.hidden = false;
+      }
+    }).catch(function () {
+      if (req !== quiz.hwReq || !document.getElementById('hwBlock')) return;
+      quiz.hwBusy = false;
+      hwLoading(false);
+      var fb3 = document.getElementById('hwFb');
+      if (fb3) {
+        fb3.hidden = false;
+        fb3.className = 'fb hw-fb hw-fb-off';
+        fb3.innerHTML = hwOfflineHTML();
+      }
+      hwSetSwitchAttn(true);
+    });
   }
 
   function quizChooserHTML(part) {
@@ -3131,6 +2291,9 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     quiz.hwFail = 0;
     quiz.hwStrokes = [];
     quiz.hwDraw = null;
+    quiz.hwBusy = false;
+    quiz.hwT0 = null;
+    quiz.hwReq = (quiz.hwReq || 0) + 1;
     var list = [];
     if (opts.mode === 'day') {
       list = dayObj(opts.day).quiz.map(function (q) { var c = cloneQ(q); c._day = opts.day; return c; });
@@ -3157,6 +2320,9 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   function renderQuestion(keepMode) {
     quiz.answered = false;
     quiz.mstate = {};
+    quiz.hwBusy = false;
+    quiz.hwT0 = null;
+    quiz.hwReq = (quiz.hwReq || 0) + 1;
     if (!keepMode) quiz.hwChoice = false;
     var q = quiz.list[quiz.idx];
     var n = quiz.list.length;
@@ -3242,6 +2408,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     }
     if (hw && writeMode) {
       quiz.hwStrokes = [];
+      quiz.hwT0 = null;
       initHWCanvas();
     }
   }
@@ -3354,6 +2521,8 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     if (btn.dataset.act === 'q-back') {
       if (quiz.inLesson) return true;
       quiz.activeInTab = false;
+      quiz.hwReq = (quiz.hwReq || 0) + 1;
+      quiz.hwBusy = false;
       renderQuizTab();
       return true;
     }
@@ -3376,14 +2545,19 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
       return true;
     }
     if (btn.dataset.act === 'hw-undo') {
-      if (quiz.answered || !q || quiz.hwChoice) return true;
-      if (quiz.hwStrokes && quiz.hwStrokes.length) { quiz.hwStrokes.pop(); quiz.hwDraw = null; redrawHW(); }
+      if (quiz.answered || quiz.hwBusy || !q || quiz.hwChoice) return true;
+      if (quiz.hwStrokes && quiz.hwStrokes.length) {
+        quiz.hwStrokes.pop(); quiz.hwDraw = null; redrawHW();
+        if (!quiz.hwStrokes.length) quiz.hwT0 = null;
+      }
       return true;
     }
     if (btn.dataset.act === 'hw-clear') {
-      if (quiz.answered || !q || quiz.hwChoice) return true;
+      if (quiz.answered || quiz.hwBusy || !q || quiz.hwChoice) return true;
       quiz.hwStrokes = [];
       quiz.hwDraw = null;
+      quiz.hwT0 = null;
+      hwSetSwitchAttn(false);
       redrawHW();
       var hfb = document.getElementById('hwFb');
       if (hfb) hfb.hidden = true;
