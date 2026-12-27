@@ -1,7 +1,7 @@
 {
   "name": "ハングルマスター · studio-hangul",
   "short_name": "ハングルマスター",
-  "description": "韓国語 ハングル マスター Part 1 — 発音カードと4択クイズ (Day 01–14)",
+  "description": "韓国語 ハングル マスター — Part 1〜4 · Day 01–49 の 49日 学習アプリ（発音カード・会話・クイズ）",
   "lang": "ja",
   "dir": "ltr",
   "id": "./",
@@ -11,7 +11,10 @@
   "orientation": "any",
   "background_color": "#FBF6EF",
   "theme_color": "#FBF6EF",
-  "categories": ["education", "books"],
+  "categories": [
+    "education",
+    "books"
+  ],
   "icons": [
     {
       "src": "icons/icon-192.png",
