@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FBF6EF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1D1916" media="(prefers-color-scheme: dark)">
-<meta name="description" content="韓国語 ハングル マスター — Part 1〜4 · Day 01–49 の 49日 学習アプリ（発音カード・会話・クイズ・手書き判定）">
+<meta name="description" content="韓国語 ハングル マスター — 無料体験版 Day 01–10（母音21・子音19）。発音カード・4択クイズ・手書き判定つき。">
 <link rel="manifest" href="./manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
@@ -17,7 +17,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="ハングルマスター">
 <meta name="application-name" content="ハングルマスター">
-<title>studio-hangul · ハングルマスター</title>
+<title>studio-hangul · ハングルマスター（無料体験版 Day 01–10）</title>
 <style>
 /* ── studio-hangul · ハングルマスター v7 (Part 1–4 · Day 01–49) ──────────────
    Design tokens: Gemini 주임 사양 (2026-12-27 3AI 회의 확정).
@@ -156,6 +156,27 @@ img { max-width: 100%; }
 .pseg small { font-size: 9px; font-weight: 600; opacity: .8; }
 .pseg[aria-pressed="true"] { border-color: var(--part); background: var(--part-soft); color: var(--ink); }
 .pseg .dot { width: 5px; height: 5px; border-radius: 50%; background: var(--part); display: inline-block; margin-right: 3px; vertical-align: 1px; }
+
+/* ── v7.3 無料体験版 (Day 01–10) 単一トラック ───────────── */
+.partbar-inner.single { display: flex; }
+.trialchip {
+  flex: 1 1 auto; height: 36px; padding: 0 12px;
+  border: 1px solid var(--part); border-radius: 10px;
+  background: var(--part-soft); color: var(--ink);
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  font-size: 12.5px; font-weight: 800; letter-spacing: .01em; line-height: 1;
+  white-space: nowrap;
+}
+.trialchip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--part); display: inline-block; }
+.trial-note {
+  margin: 14px 0 0; padding: 11px 13px 11px 14px;
+  border: 1px solid var(--line); border-left: 3px solid var(--part); border-radius: 12px;
+  background: var(--card); color: var(--ink);
+  display: grid; gap: 2px;
+  font-size: 11.5px; line-height: 1.55; word-break: keep-all;
+}
+.trial-note b { font-weight: 700; color: var(--ink); }
+.trial-note span { color: var(--muted); }
 
 /* ── layout ────────────────────────────────────────────── */
 .wrap {
@@ -925,11 +946,8 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 </header>
 
 <div class="partbar">
-  <div class="partbar-inner" role="group" aria-label="Part を えらぶ">
-    <button type="button" class="pseg" data-part="1" aria-pressed="true"><span>Part 1</span><small>文字・発音</small></button>
-    <button type="button" class="pseg" data-part="2" aria-pressed="false"><span>Part 2</span><small>あいさつ・文法</small></button>
-    <button type="button" class="pseg" data-part="3" aria-pressed="false"><span>Part 3</span><small>韓国旅行</small></button>
-    <button type="button" class="pseg" data-part="4" aria-pressed="false"><span>Part 4</span><small>交流・卒業</small></button>
+  <div class="partbar-inner single" role="group" aria-label="無料体験版 · Day 01–10">
+    <div class="trialchip"><span class="dot" aria-hidden="true"></span><span>無料体験版 · Day 01–10</span></div>
   </div>
 </div>
 
@@ -976,26 +994,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   var GUIDE = 300;         /* writing_guide の 既定 サイズ (px) */
 
   var QUIZ_HW = {
-    '01-q04': { t: '오' }, '01-q06': { t: '어' }, '01-q09': { t: '아' }, '02-q07': { t: '으' },
-    '03-q08': { t: 'ㅑ' }, '03-q09': { t: 'ㅓ' },
-    '04-q01': { t: 'ㄱ' }, '04-q03': { t: 'ㄷ' },
-    '05-q01': { t: 'ㅁ' }, '05-q03': { t: 'ㅅ' },
-    '06-q01': { t: 'ㅈ' }, '06-q03': { t: 'ㅋ' },
-    '07-q01': { t: 'ㅌ' }, '07-q03': { t: 'ㅎ' },
-    '08-q01': { t: 'ㄲ' }, '08-q03': { t: 'ㅃ' }, '08-q05': { t: 'ㅉ' },
-    '09-q01': { t: 'ㅐ' }, '09-q06': { t: 'ㅔ' }, '09-q07': { t: 'ㅖ' },
-    '10-q10': { t: 'ㅐ' },
-    '11-q01': { t: 'ㅁ' }, '11-q03': { t: 'ㅇ' }, '11-q05': { t: 'ㅁ' }, '11-q06': { t: 'ㄴ' }, '11-q07': { t: 'ㅇ' },
-    '12-q01': { t: 'ㄱ' }, '12-q02': { t: 'ㄷ' },
-    '17-q05': { t: '를', c: ['를', '은', '에', '도'] },
-    '24-q05': { t: '에', c: ['에', '를', '은', '의'] },
-    '28-q05': { t: '해', c: ['해', '하', '호', '회'] },
-    '33-q05': { t: '에', c: ['에', '를', '은', '의'] },
-    '36-q05': { t: '올', c: ['올', '울', '오', '을'] },
-    '37-q05': { t: '고', c: ['고', '서', '면', '지만'] },
-    '39-q05': { t: '서', c: ['서', '고', '면', '도'] },
-    '43-q05': { t: '응', c: ['응', '어', '은', '으'] },
-    '44-q05': { t: '할', c: ['할', '한', '하', '해'] }
+    '01-q04': { t: '오' }, '01-q06': { t: '어' }, '01-q09': { t: '아' }, '02-q07': { t: '으' }, '03-q08': { t: 'ㅑ' }, '03-q09': { t: 'ㅓ' }, '04-q01': { t: 'ㄱ' }, '04-q03': { t: 'ㄷ' }, '05-q01': { t: 'ㅁ' }, '05-q03': { t: 'ㅅ' }, '06-q01': { t: 'ㅈ' }, '06-q03': { t: 'ㅋ' }, '07-q01': { t: 'ㅌ' }, '07-q03': { t: 'ㅎ' }, '08-q01': { t: 'ㄲ' }, '08-q03': { t: 'ㅃ' }, '08-q05': { t: 'ㅉ' }, '09-q01': { t: 'ㅐ' }, '09-q06': { t: 'ㅔ' }, '09-q07': { t: 'ㅖ' }, '10-q10': { t: 'ㅐ' }
   };
 
   /* ── 紛らわしい 文字（正解より 上 の 順位 に 出たら 誤答 = 鏡像 防止） ─────── */
@@ -1276,11 +1275,24 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script>
+window.HM_CONFIG = {"trial10": true, "trackLabel": "無料体験版 · Day 01–10", "notice": ["このWebアプリでは、Day 01〜10（母音21・子音19）を無料で公開しています。", "Day 11〜49（パッチム・会話・旅行・交流）はPDF完全版に収録されています。"]};
+</script>
+<script>
 (function () {
   'use strict';
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  /* v7.3 無料体験版 (Day 01–10) 単一トラック — build_v73_trial10.py が window.HM_CONFIG で 切りかえる。
+     未設定なら 従来の Part 1–4 (Day 01–49) フル版として 動く。 */
+  var CFG = (typeof window !== 'undefined' && window.HM_CONFIG) || {};
+  var TRIAL10 = !!CFG.trial10;
+  var TRACK_LABEL = CFG.trackLabel || '無料体験版 · Day 01–10';
+  var TRIAL_NOTICE = CFG.notice || [
+    'このWebアプリでは、Day 01〜10（母音21・子音19）を無料で公開しています。',
+    'Day 11〜49（パッチム・会話・旅行・交流）はPDF完全版に収録されています。'
+  ];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -1320,6 +1332,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   var state = { day: '01', tab: 'cards', step: 0, part: 1 };
 
   function partOfDay(day) {
+    if (TRIAL10) return 1;
     var n = parseInt(day, 10);
     if (n <= 14) return 1;
     if (n <= 23) return 2;
@@ -1330,13 +1343,16 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     var s = String(n).replace(/\D/g, '');
     if (!s) return null;
     var v = parseInt(s, 10);
-    if (v < 1 || v > 49) return null;
-    return v < 10 ? '0' + v : String(v);
+    if (v < 1 || v > (TRIAL10 ? 10 : 49)) return null;
+    var key = v < 10 ? '0' + v : String(v);
+    if (ALL_DAYS.length && !DAY[key]) return null;  /* 収録して いない Day（体験版の Day 11〜49）は 無効 */
+    return key;
   }
 
   function indexData(parts) {
     for (var p = 1; p <= 4; p++) {
-      PART[p] = parts[p - 1];
+      PART[p] = parts[p - 1] || null;
+      if (!PART[p]) continue;
       PART[p].days.forEach(function (d) {
         DAY[d.day] = { d: d, part: p };
         ALL_DAYS.push(d.day);
@@ -1492,11 +1508,12 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
         if (Object.prototype.hasOwnProperty.call(hp, k) && !Object.prototype.hasOwnProperty.call(params, k)) params[k] = hp[k];
       }
     }
-    var dl = { day: null, tab: null };
+    var dl = { day: null, tab: null, badDay: false };
     var rawDay = String(params.day == null ? '' : params.day).trim();
-    if (/^(0?[1-9]|[1-4][0-9])$/.test(rawDay)) {
+    if (rawDay) {
       var d = padDay(rawDay);
       if (d) dl.day = d;
+      else dl.badDay = true;   /* 収録外の Day（体験版の Day 11〜49 など）→ Day 01 へ 安全に もどす */
     }
     var rawTab = String(params.tab == null ? '' : params.tab).trim().toLowerCase();
     if (rawTab === 'pron' || rawTab === 'sound' || rawTab === 'cards' || rawTab === 'card' || rawTab === 'lesson') dl.tab = 'cards';
@@ -1524,7 +1541,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
       if (dd) { state.day = dd; state.part = partOfDay(dd); }
     }
     if (opts.day && state.day !== prevDay) state.step = 0;
-    if (opts.part && opts.part !== state.part) {
+    if (opts.part && opts.part !== state.part && PART[opts.part]) {
       state.part = opts.part;
       if (partOfDay(state.day) !== opts.part) {
         state.day = PART[opts.part].days[0].day;
@@ -1562,6 +1579,11 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   }
 
   /* ───────── HOME ───────── */
+  function trialNoticeHTML() {
+    return '<div class="trial-note" id="trialNotice" role="note">' +
+      '<b>' + esc(TRIAL_NOTICE[0]) + '</b><span>' + esc(TRIAL_NOTICE[1]) + '</span></div>';
+  }
+
   function renderHome() {
     var host = document.getElementById('view-home');
     var p = state.part;
@@ -1575,12 +1597,12 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 
     html += '<div class="home-hero">' +
       '<div class="hero-top"><div>' +
-        '<span class="pbadge">Part ' + p + ' · ' + esc(pd.name_ja) + '</span>' +
+        '<span class="pbadge">' + (TRIAL10 ? esc(TRACK_LABEL) : 'Part ' + p + ' · ' + esc(pd.name_ja)) + '</span>' +
         '<h2>' + esc(pd.name_ko) + '</h2>' +
         '<p class="hero-sub">' + esc(pd.range) + ' · ' + esc(pd.desc || '') + '</p>' +
       '</div><div class="hero-count"><b>' + done + '</b><span>/ ' + pd.days.length + '</span></div></div>' +
-      '<div class="bar" role="progressbar" aria-label="Part ' + p + ' 進捗" aria-valuemin="0" aria-valuemax="' + pd.days.length + '" aria-valuenow="' + done + '"><i style="width:' + Math.round(done / pd.days.length * 100) + '%"></i></div>' +
-      '<p class="prog-hint">49日 ちゅう ' + totalDone() + '日 完了</p>' +
+      '<div class="bar" role="progressbar" aria-label="' + (TRIAL10 ? 'Day 01–10' : 'Part ' + p) + ' 進捗" aria-valuemin="0" aria-valuemax="' + pd.days.length + '" aria-valuenow="' + done + '"><i style="width:' + Math.round(done / pd.days.length * 100) + '%"></i></div>' +
+      '<p class="prog-hint">' + (TRIAL10 ? 'Day 01–10 ちゅう ' : '49日 ちゅう ') + totalDone() + '日 完了</p>' +
       '<div class="continue-row">' +
         '<button type="button" class="continue-btn" data-act="open-lesson" data-day="' + state.day + '">' +
           '<span class="cb-t"><small>つづきから</small><b>Day ' + state.day + ' · ' + esc(curTitle.t) + '</b></span>' +
@@ -1594,7 +1616,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     html += '<div class="day-list" id="homeDayList">';
     pd.days.forEach(function (d) {
       var t = titleOf(d.day);
-      var free = parseInt(d.day, 10) <= 5;
+      var free = !TRIAL10 && parseInt(d.day, 10) <= 5;
       html += '<button type="button" class="day-row' + (isDone(d.day) ? ' done' : '') + '" data-act="open-lesson" data-day="' + d.day + '">' +
         '<span class="day-badge">' + d.day + '</span>' +
         '<span class="day-txt"><b>' + esc(t.t) + '</b><small>' + esc(t.s) + '</small></span>' +
@@ -1604,7 +1626,9 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     });
     html += '</div>';
 
-    if (p === 1) {
+    if (TRIAL10) {
+      html += trialNoticeHTML();
+    } else if (p === 1) {
       html += '<p class="notice">Day 01〜05 は <b>無料体験版</b>。Day 06〜49 は「続きの レッスン」で、教材の 対象レッスンです。教材を お持ちの 方は、QRコードから 該当する Day を 開いて 学習できます。</p>';
     } else {
       html += '<p class="notice">この Part は 教材の 対象レッスンです（無料体験版は Day 01〜05）。教材を お持ちの 方は、QRコードから 該当する Day を 開いて 学習できます。</p>';
@@ -1933,7 +1957,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     var tag = p === 1 ? '<span class="tag">Day ' + day.day + ' · ' + esc(day.tag) + '</span>' : '';
     var html = renderDayChips(pd);
     html += '<header class="lesson-head">' +
-      '<div class="meta"><span class="pbadge">Part ' + p + ' · ' + esc(pd.name_ja) + '</span>' + axis + tag +
+      '<div class="meta"><span class="pbadge">' + (TRIAL10 ? esc(TRACK_LABEL) : 'Part ' + p + ' · ' + esc(pd.name_ja)) + '</span>' + axis + tag +
         '<span class="save-badge" id="saveBadge"></span></div>' +
       '<h1>' + esc(day.title_ja) + ' <span class="ko" lang="ko">' + esc(day.title_ko) + '</span></h1>' +
       '<p class="sub" lang="ja">' + esc(p === 1 ? day.sub : (day.chips && day.chips.length ? day.chips.join(' · ') : (day.axis || ''))) + '</p>' +
@@ -2243,7 +2267,8 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
   function quizChooserHTML(part) {
     var pd = PART[part];
     var html = '<p class="quiz-lead">' + (part === 1
-      ? 'Day 01–14 から すきな 日を えらんで、4択 10問に 挑戦。<br>音を 聞いて たしかめながら どうぞ。'
+      ? (TRIAL10 ? 'Day 01–10 から すきな 日を えらんで、4択 10問に 挑戦。<br>音を 聞いて たしかめながら どうぞ。'
+                 : 'Day 01–14 から すきな 日を えらんで、4択 10問に 挑戦。<br>音を 聞いて たしかめながら どうぞ。')
       : esc(pd.name_ja) + '（' + esc(pd.range) + '）から すきな 日を えらんで、10問に 挑戦。') + '</p>';
     html += '<div class="qdays">';
     pd.days.forEach(function (d) {
@@ -2258,7 +2283,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     var bestAll = store.get(allKey);
     html += '<button type="button" class="qday qday-all" data-act="quiz-start-all" data-part="' + part + '">' +
       '<span class="qday-t"><b>' + (part === 1 ? '総合 10問' : 'Part ' + part + ' 総合 10問') + '</b><small>' +
-        (part === 1 ? 'Day 01–14 から ランダムに 10問' : esc(pd.range) + ' から ランダムに 10問') + '</small></span>' +
+        (part === 1 ? (TRIAL10 ? 'Day 01–10 から ランダムに 10問' : 'Day 01–14 から ランダムに 10問') : esc(pd.range) + ' から ランダムに 10問') + '</small></span>' +
       '<span class="qday-b">' + (bestAll === null ? '–' : esc(bestAll) + '/10') + '</span>' +
     '</button>';
     html += '</div>';
@@ -2271,7 +2296,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     var pd = PART[p];
     var head = document.querySelector('#view-quiz .qhead');
     if (head) {
-      head.innerHTML = '<span class="tag">クイズ</span><h2 class="sec-h2" style="margin:6px 0 2px;font-size:20px">Part ' + p + ' · Day 別 10問クイズ</h2>' +
+      head.innerHTML = '<span class="tag">クイズ</span><h2 class="sec-h2" style="margin:6px 0 2px;font-size:20px">' + (TRIAL10 ? '無料体験版 · Day 別 10問クイズ' : 'Part ' + p + ' · Day 別 10問クイズ') + '</h2>' +
         '<p class="note" style="margin:0 0 8px">' + esc(pd.name_ja) + ' · ' + esc(pd.range) + '（' + pd.days.length + '日 × 10問）</p>';
     }
     if (quiz.activeInTab) return;
@@ -2628,6 +2653,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     var host = document.getElementById('view-progress');
     var p = state.part;
     var pd = PART[p];
+    var nDays = ALL_DAYS.length;
     var td = totalDone();
     var heardP1 = 0;
     P1_CARD_IDS.forEach(function (id) { if (store.get('heard:' + id) !== null) heardP1++; });
@@ -2638,30 +2664,32 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
       if (b !== null) bestSum += Number(b) || 0;
     });
     var html = '';
-    html += '<div class="prog-card"><div class="prog-top"><div><span class="tag">全体</span><h2>49日 の 進捗</h2>' +
-      '<p class="prog-sub">Part 1–4 · Day 01–49</p></div>' +
-      '<div class="prog-count"><b>' + td + '</b><span>/ 49 日</span></div></div>' +
-      '<div class="bar" role="progressbar" aria-label="49日 進捗" aria-valuemin="0" aria-valuemax="49" aria-valuenow="' + td + '"><i style="width:' + Math.round(td / 49 * 100) + '%"></i></div>' +
+    html += '<div class="prog-card"><div class="prog-top"><div><span class="tag">' + (TRIAL10 ? '無料体験版' : '全体') + '</span><h2>' + (TRIAL10 ? 'Day 01–10 の 進捗' : '49日 の 進捗') + '</h2>' +
+      '<p class="prog-sub">' + (TRIAL10 ? '母音21・子音19 · Day 01–10' : 'Part 1–4 · Day 01–49') + '</p></div>' +
+      '<div class="prog-count"><b>' + td + '</b><span>/ ' + nDays + ' 日</span></div></div>' +
+      '<div class="bar" role="progressbar" aria-label="' + (TRIAL10 ? 'Day 01–10' : '49日') + ' 進捗" aria-valuemin="0" aria-valuemax="' + nDays + '" aria-valuenow="' + td + '"><i style="width:' + Math.round(td / nDays * 100) + '%"></i></div>' +
       '<p class="prog-hint">1日 終わったら チェック。自動で 保存されます。</p></div>';
 
-    html += '<div class="partcards">';
-    for (var i = 1; i <= 4; i++) {
-      var pp = PART[i];
-      var dn = doneCount(i);
-      html += '<button type="button" class="partcard' + (i === p ? ' sel' : '') + '" data-act="pick-part" data-part="' + i + '" data-keep="1">' +
-        '<span class="pbadge">Part ' + i + '</span>' +
-        '<span class="pc-t"><b>' + esc(pp.name_ja) + '</b><small>' + esc(pp.range) + ' · ' + esc(pp.name_ko) + '</small></span>' +
-        '<span class="pc-n">' + dn + ' / ' + pp.days.length + '</span></button>';
+    if (!TRIAL10) {
+      html += '<div class="partcards">';
+      for (var i = 1; i <= 4; i++) {
+        var pp = PART[i];
+        var dn = doneCount(i);
+        html += '<button type="button" class="partcard' + (i === p ? ' sel' : '') + '" data-act="pick-part" data-part="' + i + '" data-keep="1">' +
+          '<span class="pbadge">Part ' + i + '</span>' +
+          '<span class="pc-t"><b>' + esc(pp.name_ja) + '</b><small>' + esc(pp.range) + ' · ' + esc(pp.name_ko) + '</small></span>' +
+          '<span class="pc-n">' + dn + ' / ' + pp.days.length + '</span></button>';
+      }
+      html += '</div>';
     }
-    html += '</div>';
 
     html += '<div class="stats">' +
-      '<div class="stat"><span>発音カード 聞いた</span><b><span id="heardCount">' + heardP1 + '</span> <em>/ 72</em></b></div>' +
-      '<div class="stat"><span>クイズ クリア</span><b><span id="clearCount">' + clear + '</span> <em>/ 49</em></b></div>' +
-      '<div class="stat"><span>ベスト合計</span><b><span id="bestTotal">' + bestSum + '</span> <em>/ 490</em></b></div>' +
+      '<div class="stat"><span>発音カード 聞いた</span><b><span id="heardCount">' + heardP1 + '</span> <em>/ ' + P1_CARD_IDS.length + '</em></b></div>' +
+      '<div class="stat"><span>クイズ クリア</span><b><span id="clearCount">' + clear + '</span> <em>/ ' + nDays + '</em></b></div>' +
+      '<div class="stat"><span>ベスト合計</span><b><span id="bestTotal">' + bestSum + '</span> <em>/ ' + (nDays * 10) + '</em></b></div>' +
     '</div>';
 
-    html += '<div class="home-sec-title"><h3>Part ' + p + ' · Day チェック</h3><span>' + esc(pd.range) + '</span></div>';
+    html += '<div class="home-sec-title"><h3>' + (TRIAL10 ? '毎日の チェック' : 'Part ' + p + ' · Day チェック') + '</h3><span>' + esc(pd.range) + '</span></div>';
     html += '<div class="day-list" id="progDayList">';
     pd.days.forEach(function (d) {
       var t = titleOf(d.day);
@@ -2674,16 +2702,20 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     });
     html += '</div>';
 
-    html += '<h3 class="road-h">4部作 49日 ロードマップ</h3><ol class="road">';
-    for (var j = 1; j <= 4; j++) {
-      var rp = PART[j];
-      var isNow = j === p;
-      html += '<li class="road-item' + (isNow ? ' now' : '') + '">' +
-        '<span class="road-no">Part ' + j + '</span>' +
-        '<div class="road-body"><h4>' + esc(rp.name_ja) + '<span>' + esc(rp.range) + ' · ' + rp.days.length + '日</span></h4>' +
-        '<p>' + esc(rp.name_ko) + ' — ' + esc(rp.desc || '') + (isNow ? '<span class="now-pill">いま ここ</span>' : '') + '</p></div></li>';
+    if (TRIAL10) {
+      html += trialNoticeHTML();
+    } else {
+      html += '<h3 class="road-h">4部作 49日 ロードマップ</h3><ol class="road">';
+      for (var j = 1; j <= 4; j++) {
+        var rp = PART[j];
+        var isNow = j === p;
+        html += '<li class="road-item' + (isNow ? ' now' : '') + '">' +
+          '<span class="road-no">Part ' + j + '</span>' +
+          '<div class="road-body"><h4>' + esc(rp.name_ja) + '<span>' + esc(rp.range) + ' · ' + rp.days.length + '日</span></h4>' +
+          '<p>' + esc(rp.name_ko) + ' — ' + esc(rp.desc || '') + (isNow ? '<span class="now-pill">いま ここ</span>' : '') + '</p></div></li>';
+      }
+      html += '</ol>';
     }
-    html += '</ol>';
     host.innerHTML = html;
   }
 
@@ -2864,7 +2896,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 
   window.addEventListener('popstate', function () {
     var d = readDeepLink();
-    var day = d.day || store.get('sg_day') || '01';
+    var day = d.day || (d.badDay ? '01' : (store.get('sg_day') || '01'));
     var p = padDay(day) || '01';
     state.day = p; state.part = partOfDay(p);
     state.tab = d.tab || 'cards';
@@ -2888,7 +2920,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
 
   /* ───────── init ───────── */
   function loadContent() {
-    var urls = [1, 2, 3, 4].map(function (n) { return './content/part' + n + '.json'; });
+    var urls = (TRIAL10 ? [1] : [1, 2, 3, 4]).map(function (n) { return './content/part' + n + '.json'; });
     return Promise.all(urls.map(function (u) {
       return fetch(u, { cache: 'no-cache' }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + u);
@@ -2904,7 +2936,7 @@ h3.road-h { margin: 22px 0 8px; font-family: var(--font-display); font-size: 17p
     applySpeedUI();
 
     var deep = readDeepLink();
-    var initDay = deep.day || store.get('sg_day') || '01';
+    var initDay = deep.day || (deep.badDay ? '01' : (store.get('sg_day') || '01'));
     var dd = padDay(initDay) || '01';
     state.day = dd;
     state.part = partOfDay(dd);
